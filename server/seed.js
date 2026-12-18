@@ -1,4 +1,4 @@
-import { db } from './db.js';
+import { getDb } from './db.js';
 
 const SEED_MAJORS = [
   {
@@ -573,64 +573,55 @@ const SEED_MAJORS = [
   },
 ];
 
-export function seedInitialData() {
-  const count = db.prepare('SELECT COUNT(*) AS c FROM majors').get().c;
-  if (Number(count) > 0) return;
+export async function seedInitialData() {
+  const db = await getDb();
+  const row = await db.get('SELECT COUNT(*) AS c FROM majors');
+  if (Number(row?.c || 0) > 0) return;
 
-  db.exec('BEGIN');
-  try {
-    const insertMajor = db.prepare(
-      `INSERT INTO majors (slug, name_km, name_en, description, icon, color, sort_order)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
-    );
-    const insertExam = db.prepare(
-      `INSERT INTO exams (major_id, title, description, difficulty, time_limit_minutes, source_type, published)
-       VALUES (?, ?, ?, ?, ?, 'manual', 1)`
-    );
-    const insertQ = db.prepare(
-      `INSERT INTO questions (exam_id, question_text, options_json, correct_index, explanation, sort_order)
-       VALUES (?, ?, ?, ?, ?, ?)`
-    );
-
-    SEED_MAJORS.forEach((major, mIdx) => {
-      const mRes = insertMajor.run(
-        major.slug,
-        major.nameKm,
-        major.nameEn,
-        major.description,
-        major.icon,
-        major.color,
-        mIdx + 1
+  await db.transaction(async (tx) => {
+    for (let mIdx = 0; mIdx < SEED_MAJORS.length; mIdx++) {
+      const major = SEED_MAJORS[mIdx];
+      const mRes = await tx.insert(
+        `INSERT INTO majors (slug, name_km, name_en, description, icon, color, sort_order)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          major.slug,
+          major.nameKm,
+          major.nameEn,
+          major.description,
+          major.icon,
+          major.color,
+          mIdx + 1,
+        ]
       );
       const majorId = Number(mRes.lastInsertRowid);
 
-      major.exams.forEach((exam) => {
-        const eRes = insertExam.run(
-          majorId,
-          exam.title,
-          exam.description,
-          exam.difficulty,
-          exam.timeLimitMinutes
+      for (const exam of major.exams) {
+        const eRes = await tx.insert(
+          `INSERT INTO exams (major_id, title, description, difficulty, time_limit_minutes, source_type, published)
+           VALUES (?, ?, ?, ?, ?, 'manual', 1)`,
+          [majorId, exam.title, exam.description, exam.difficulty, exam.timeLimitMinutes]
         );
         const examId = Number(eRes.lastInsertRowid);
 
-        exam.questions.forEach((q, qIdx) => {
-          insertQ.run(
-            examId,
-            q.questionText,
-            JSON.stringify(q.options),
-            q.correctIndex,
-            q.explanation,
-            qIdx + 1
+        for (let qIdx = 0; qIdx < exam.questions.length; qIdx++) {
+          const q = exam.questions[qIdx];
+          await tx.run(
+            `INSERT INTO questions (exam_id, question_text, options_json, correct_index, explanation, sort_order)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+            [
+              examId,
+              q.questionText,
+              JSON.stringify(q.options),
+              q.correctIndex,
+              q.explanation,
+              qIdx + 1,
+            ]
           );
-        });
-      });
-    });
+        }
+      }
+    }
+  });
 
-    db.exec('COMMIT');
-    console.log(`[Seed] Seeded ${SEED_MAJORS.length} majors with sample Khmer QCM exams.`);
-  } catch (err) {
-    db.exec('ROLLBACK');
-    console.error('[Seed] Failed:', err);
-  }
+  console.log(`[Seed] Seeded ${SEED_MAJORS.length} majors with sample Khmer QCM exams.`);
 }

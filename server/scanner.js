@@ -23,21 +23,21 @@ const GEMINI_SYSTEM_PROMPT = `អ្នកជាជំនួយការជំ�
   ]
 }`;
 
-export function getEffectiveGeminiKey() {
-  const saved = getSetting('gemini_api_key', '').trim();
+export async function getEffectiveGeminiKey() {
+  const saved = (await getSetting('gemini_api_key', '')).trim();
   const envKey = (process.env.GEMINI_API_KEY || '').trim();
   return saved || envKey;
 }
 
 export async function scanFilesWithGemini(files, hint = '') {
-  const apiKey = getEffectiveGeminiKey();
+  const apiKey = await getEffectiveGeminiKey();
   if (!apiKey) {
     throw new Error(
       'មិនទាន់មាន Gemini API Key ទេ។ សូមបញ្ចូល API Key នៅក្នុង «ការកំណត់» ឬប្រើមុខងារស្កេន OCR ក្រៅបណ្តាញ (Offline OCR)។'
     );
   }
 
-  const preferredModel = getSetting('gemini_model', 'gemini-2.5-flash') || 'gemini-2.5-flash';
+  const preferredModel = (await getSetting('gemini_model', 'gemini-2.5-flash')) || 'gemini-2.5-flash';
   const modelsToTry = [preferredModel, 'gemini-2.5-flash', 'gemini-2.0-flash'].filter(
     (v, i, a) => Boolean(v) && a.indexOf(v) === i
   );

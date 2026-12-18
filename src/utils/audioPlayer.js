@@ -87,7 +87,9 @@ export function playAnswerVoice(isCorrect, voiceConfig, { muted = false, onEnd }
     ? voiceConfig?.correctUrl || '/audio/default-correct-female.mp3'
     : voiceConfig?.wrongUrl || '/audio/default-wrong-female.mp3';
 
-  const url = baseUrl.includes('/custom/') ? `${baseUrl}?t=${Date.now()}` : baseUrl;
+  const url = baseUrl.includes('/api/voice-file/')
+    ? `${baseUrl}${baseUrl.includes('?') ? '&' : '?'}t=${Date.now()}`
+    : baseUrl;
 
   const audio = new Audio(url);
   audio.volume = 1.0;
@@ -117,7 +119,10 @@ export function playAnswerVoice(isCorrect, voiceConfig, { muted = false, onEnd }
 
 export function playAudioPreviewUrl(url) {
   stopCurrentVoice();
-  const audio = new Audio(url.includes('/custom/') ? `${url}?t=${Date.now()}` : url);
+  const finalUrl = url.includes('/api/voice-file/')
+    ? `${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}`
+    : url;
+  const audio = new Audio(finalUrl);
   audio.volume = 1.0;
   currentAudio = audio;
   audio.play().catch(() => {});

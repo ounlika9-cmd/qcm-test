@@ -34,6 +34,52 @@ C. Central Program Utility
 D. Control Panel User
 ពន្យល់៖ CPU មកពី Central Processing Unit ដែលជាខួរក្បាលគណនាស្នូលរបស់កុំព្យូទ័រ។`;
 
+async function compressImageForUpload(file, maxDim = 1600, quality = 0.85) {
+  if (!file || !file.type.startsWith('image/') || file.size < 900 * 1024) {
+    return file;
+  }
+  return new Promise((resolve) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      let { width, height } = img;
+      if (width > maxDim || height > maxDim) {
+        if (width >= height) {
+          height = Math.round((height * maxDim) / width);
+          width = maxDim;
+        } else {
+          width = Math.round((width * maxDim) / height);
+          height = maxDim;
+        }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, width, height);
+      canvas.toBlob(
+        (blob) => {
+          if (!blob || blob.size >= file.size) {
+            resolve(file);
+          } else {
+            resolve(
+              new File([blob], file.name.replace(/\.[^.]+$/, '.jpg'), { type: 'image/jpeg' })
+            );
+          }
+        },
+        'image/jpeg',
+        quality
+      );
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(file);
+    };
+    img.src = url;
+  });
+}
+
 export default function AdminScanner({
   majors,
   hasGeminiKey,
@@ -199,13 +245,13 @@ export default function AdminScanner({
 
     if (mode === 'ai') {
       setScanning(true);
-      setProgressText('កំពុងផ្ញើរូបភាព/PDF ទៅ Gemini AI ដើម្បីអាន និងស្រង់សំណួរ QCM...');
+      setProgressText('កំពុងរៀបចំរូបភាព និងផ្ញើទៅ Gemini AI ដើម្បីអាន និងស្រង់សំណួរ QCM...');
       setProgressPct(45);
       try {
-        const res = await api.scanWithAi(
-          files.map((f) => f.file),
-          hint
+        const preparedFiles = await Promise.all(
+          files.map((f) => (f.isPdf ? f.file : compressImageForUpload(f.file)))
         );
+        const res = await api.scanWithAi(preparedFiles, hint);
         if (!res.questions?.length) {
           setScanError('AI មិនរកឃើញសំណួរ QCM ក្នុងឯកសារនេះទេ សូមសាកល្បងរូបភាពច្បាស់ជាងនេះ');
         } else {

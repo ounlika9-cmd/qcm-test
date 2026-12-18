@@ -91,7 +91,7 @@ export default function StudentHistory({ onGoHome }) {
                     </span>
                     <span className="inline-flex items-center gap-1">
                       <Calendar className="h-3.5 w-3.5" />
-                      {new Date(a.createdAt + 'Z').toLocaleString('km-KH')}
+                      {new Date(a.createdAt).toLocaleString('km-KH')}
                     </span>
                   </div>
                 </div>

@@ -7,6 +7,8 @@ import {
   Settings,
   ShieldCheck,
   ArrowLeft,
+  Database,
+  AlertTriangle,
 } from 'lucide-react';
 import { api } from '../../api/client';
 import AdminScanner from './AdminScanner';
@@ -77,6 +79,32 @@ export default function AdminDashboard({
           ត្រឡប់ទៅផ្ទាំងសិស្ស
         </button>
       </div>
+
+      {/* Storage persistence notice on Vercel without Postgres */}
+      {overview?.storageStatus && !overview.storageStatus.persistent && (
+        <div className="mt-4 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-950 sm:text-sm">
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+          <div>
+            <div className="font-bold text-amber-900">
+              កំពុងប្រើមូលដ្ឋានទិន្នន័យបណ្តោះអាសន្នលើ Vercel (Temporary SQLite)
+            </div>
+            <p className="mt-0.5 leading-relaxed">
+              ជំនាញទាំង ៨ និងវិញ្ញាសារគំរូដំណើរការធម្មតា ប៉ុន្តែដើម្បីឱ្យវិញ្ញាសារថ្មីដែលអេតមីនស្កេនបន្ថែម
+              រក្សាទុកជាអចិន្ត្រៃយ៍មិនបាត់ពេល Vercel ចាប់ផ្តើមឡើងវិញ សូមភ្ជាប់{' '}
+              <span className="font-bold">Supabase ឬ Neon PostgreSQL</span> ដោយបន្ថែម{' '}
+              <code className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-xs">DATABASE_URL</code>{' '}
+              ក្នុង Vercel Project Settings → Environment Variables រួច Redeploy។
+            </p>
+          </div>
+        </div>
+      )}
+
+      {overview?.storageStatus?.mode === 'postgres' && (
+        <div className="mt-4 inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-1.5 text-xs font-semibold text-emerald-800">
+          <Database className="h-3.5 w-3.5 text-emerald-600" />
+          <span>{overview.storageStatus.labelKm}</span>
+        </div>
+      )}
 
       {/* KPI Strip */}
       {overview && (
