@@ -4,12 +4,19 @@ import MajorGrid from './components/MajorGrid';
 import ExamList from './components/ExamList';
 import QuizPlayer from './components/QuizPlayer';
 import StudentHistory from './components/StudentHistory';
-import AdminLoginModal from './components/AdminLoginModal';
+import AdminLoginPage from './components/admin/AdminLoginPage';
 import AdminDashboard from './components/admin/AdminDashboard';
 import { api, getAdminToken, setAdminToken, setOnUnauthorized } from './api/client';
 
+function getInitialRoute() {
+  const path = window.location.pathname.toLowerCase();
+  if (path === '/admin' || path.startsWith('/admin/')) return 'admin';
+  if (path === '/history') return 'history';
+  return 'home';
+}
+
 export default function App() {
-  const [view, setView] = useState('home'); // 'home' | 'major' | 'quiz' | 'history' | 'admin'
+  const [view, setView] = useState(getInitialRoute); // 'home' | 'major' | 'quiz' | 'history' | 'admin'
   const [majors, setMajors] = useState([]);
   const [loadingMajors, setLoadingMajors] = useState(true);
 
@@ -31,9 +38,11 @@ export default function App() {
     () => localStorage.getItem('qcm_student_name') || ''
   );
 
-  // Admin auth state
+  // Admin auth state (only used on /admin portal)
   const [adminUser, setAdminUser] = useState(null);
-  const [loginModalOpen, setLoginModalOpen] = useState(false);
+  const [checkingAdmin, setCheckingAdmin] = useState(() => Boolean(getAdminToken()));
+
+  const isAdminRoute = view === 'admin';
 
   const loadPublicData = useCallback(async () => {
     setLoadingMajors(true);
@@ -48,23 +57,49 @@ export default function App() {
     }
   }, []);
 
+  // Update browser tab title cleanly per portal
+  useEffect(() => {
+    document.title = isAdminRoute
+      ? 'ផ្ទាំងគ្រប់គ្រងអេតមីន — QCM'
+      : 'កម្មវិធី QCM វិញ្ញាសារតាមជំនាញ — Khmer QCM Mastery';
+  }, [isAdminRoute]);
+
+  // Sync browser back/forward button
+  useEffect(() => {
+    function handlePopState() {
+      const next = getInitialRoute();
+      setView(next);
+      if (next === 'home') loadPublicData();
+    }
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [loadPublicData]);
+
   useEffect(() => {
     loadPublicData();
 
-    // Restore admin session if token exists
     if (getAdminToken()) {
       api
         .checkAdminMe()
         .then((res) => setAdminUser(res.admin))
-        .catch(() => setAdminToken(''));
+        .catch(() => setAdminToken(''))
+        .finally(() => setCheckingAdmin(false));
+    } else {
+      setCheckingAdmin(false);
     }
 
     setOnUnauthorized(() => {
       setAdminUser(null);
-      setView((prev) => (prev === 'admin' ? 'home' : prev));
-      setLoginModalOpen(true);
     });
   }, [loadPublicData]);
+
+  function pushRoute(path, targetView) {
+    if (window.location.pathname !== path) {
+      window.history.pushState({}, '', path);
+    }
+    setView(targetView);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
 
   function handleToggleMute() {
     setMuted((prev) => {
@@ -107,30 +142,60 @@ export default function App() {
   }
 
   function handleNavigate(target) {
-    if (target === 'admin') {
-      if (adminUser) {
-        setView('admin');
-      } else {
-        setLoginModalOpen(true);
-      }
-      return;
-    }
     if (target === 'home') {
       loadPublicData();
+      pushRoute('/', 'home');
+      return;
     }
-    setView(target);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (target === 'history') {
+      pushRoute('/history', 'history');
+      return;
+    }
+    if (target === 'admin') {
+      pushRoute('/admin', 'admin');
+    }
   }
 
   function handleLogoutAdmin() {
     setAdminToken('');
     setAdminUser(null);
-    if (view === 'admin') {
-      setView('home');
-      loadPublicData();
-    }
   }
 
+  // ==============================================================
+  // 1. DEDICATED ADMIN PORTAL (/admin) — Completely Separate Layout
+  // ==============================================================
+  if (isAdminRoute) {
+    if (checkingAdmin) {
+      return (
+        <div className="flex min-h-screen items-center justify-center bg-slate-950 text-sm font-medium text-indigo-200">
+          កំពុងផ្ទៀងផ្ទាត់គណនីអេតមីន...
+        </div>
+      );
+    }
+
+    if (!adminUser) {
+      return (
+        <AdminLoginPage
+          onSuccess={(admin) => setAdminUser(admin)}
+          onGoStudent={() => handleNavigate('home')}
+        />
+      );
+    }
+
+    return (
+      <AdminDashboard
+        adminUser={adminUser}
+        voiceConfig={voiceConfig}
+        onVoiceConfigChange={setVoiceConfig}
+        onRefreshPublicData={loadPublicData}
+        onLogoutAdmin={handleLogoutAdmin}
+      />
+    );
+  }
+
+  // ==============================================================
+  // 2. DEDICATED STUDENT PORTAL (/) — Clean, No Admin UI Shown
+  // ==============================================================
   return (
     <div className="flex min-h-screen flex-col bg-[#F6F8FC] text-slate-900">
       <Navbar
@@ -138,9 +203,6 @@ export default function App() {
         onNavigate={handleNavigate}
         muted={muted}
         onToggleMute={handleToggleMute}
-        adminUser={adminUser}
-        onOpenAdminLogin={() => setLoginModalOpen(true)}
-        onLogoutAdmin={handleLogoutAdmin}
       />
 
       <main className="flex-1 pb-12">
@@ -185,31 +247,11 @@ export default function App() {
         )}
 
         {view === 'history' && <StudentHistory onGoHome={() => handleNavigate('home')} />}
-
-        {view === 'admin' && adminUser && (
-          <AdminDashboard
-            adminUser={adminUser}
-            voiceConfig={voiceConfig}
-            onVoiceConfigChange={setVoiceConfig}
-            onRefreshPublicData={loadPublicData}
-            onBackToStudent={() => handleNavigate('home')}
-          />
-        )}
       </main>
 
       <footer className="border-t border-slate-200/80 bg-white/70 py-4 text-center text-xs text-slate-400">
-        កម្មវិធី QCM វិញ្ញាសារតាមជំនាញ • រក្សាសិទ្ធិ និងដំណើរការផ្ទាល់លើម៉ាស៊ីនរបស់អ្នក
+        កម្មវិធី QCM វិញ្ញាសារតាមជំនាញ • រៀន និងហ្វឹកហាត់គ្រប់ពេលវេលា
       </footer>
-
-      <AdminLoginModal
-        open={loginModalOpen}
-        onClose={() => setLoginModalOpen(false)}
-        onSuccess={(admin) => {
-          setAdminUser(admin);
-          setLoginModalOpen(false);
-          setView('admin');
-        }}
-      />
     </div>
   );
 }

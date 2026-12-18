@@ -6,7 +6,8 @@ import {
   Volume2,
   Settings,
   ShieldCheck,
-  ArrowLeft,
+  ExternalLink,
+  LogOut,
   Database,
   AlertTriangle,
 } from 'lucide-react';
@@ -22,7 +23,7 @@ export default function AdminDashboard({
   voiceConfig,
   onVoiceConfigChange,
   onRefreshPublicData,
-  onBackToStudent,
+  onLogoutAdmin,
 }) {
   const [tab, setTab] = useState('scanner');
   const [overview, setOverview] = useState(null);
@@ -57,28 +58,60 @@ export default function AdminDashboard({
   ];
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8 animate-fade-up">
-      {/* Header */}
-      <div className="flex flex-col justify-between gap-4 rounded-3xl bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 p-6 text-white shadow-lg sm:flex-row sm:items-center">
-        <div>
+    <div className="min-h-screen bg-slate-100 text-slate-900">
+      {/* Dedicated Admin Top Navbar */}
+      <header className="sticky top-0 z-40 border-b border-slate-800 bg-slate-950 text-white">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm">
+              <ShieldCheck className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="text-sm font-bold sm:text-base">
+                ផ្ទាំងគ្រប់គ្រងអេតមីន — QCM
+              </div>
+              <div className="text-[11px] text-indigo-300">
+                Admin Portal • គណនី៖ {adminUser?.username}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <a
+              href="/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-white/20 sm:text-sm"
+            >
+              <ExternalLink className="h-4 w-4" />
+              <span>មើលផ្ទាំងអ្នកប្រើប្រាស់</span>
+            </a>
+            <button
+              type="button"
+              onClick={onLogoutAdmin}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/15 px-3.5 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/25 sm:text-sm"
+            >
+              <LogOut className="h-4 w-4" />
+              <span className="hidden sm:inline">ចាកចេញ</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8 animate-fade-up">
+        {/* Header Banner */}
+        <div className="rounded-3xl bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 p-6 text-white shadow-lg">
           <div className="inline-flex items-center gap-1.5 rounded-full bg-indigo-500/25 px-3 py-1 text-xs font-semibold text-indigo-200 ring-1 ring-white/10">
             <ShieldCheck className="h-3.5 w-3.5" />
-            <span>តំបន់អេតមីន (Admin Only) • {adminUser?.username}</span>
+            <span>តំបន់អេតមីនដាច់ដោយឡែក (/admin)</span>
           </div>
           <h1 className="mt-2.5 text-xl font-bold sm:text-2xl">
-            ផ្ទាំងគ្រប់គ្រង និងស្កេនវិញ្ញាសារ QCM
+            គ្រប់គ្រង និងស្កេនវិញ្ញាសារ QCM
           </h1>
+          <p className="mt-1 text-xs text-indigo-200/80 sm:text-sm">
+            រាល់ការបន្ថែមជំនាញ ស្កេនវិញ្ញាសារ និងកំណត់សម្លេងនៅទីនេះ នឹងបង្ហាញលើទំព័រអ្នកប្រើប្រាស់ភ្លាមៗ
+          </p>
         </div>
-
-        <button
-          type="button"
-          onClick={onBackToStudent}
-          className="inline-flex items-center justify-center gap-2 rounded-2xl border border-white/15 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white backdrop-blur-xs transition hover:bg-white/20"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          ត្រឡប់ទៅផ្ទាំងសិស្ស
-        </button>
-      </div>
 
       {/* Storage persistence notice on Vercel without Postgres */}
       {overview?.storageStatus && !overview.storageStatus.persistent && (
@@ -178,6 +211,7 @@ export default function AdminDashboard({
           />
         )}
         {tab === 'settings' && <AdminSettings onSettingsUpdated={loadAdminData} />}
+      </div>
       </div>
     </div>
   );

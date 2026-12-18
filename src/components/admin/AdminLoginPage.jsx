@@ -1,15 +1,13 @@
 import { useState } from 'react';
-import { Lock, ShieldCheck, X, Eye, EyeOff } from 'lucide-react';
-import { api, setAdminToken } from '../api/client';
+import { Lock, ShieldCheck, Eye, EyeOff, ExternalLink } from 'lucide-react';
+import { api, setAdminToken } from '../../api/client';
 
-export default function AdminLoginModal({ open, onClose, onSuccess }) {
+export default function AdminLoginPage({ onSuccess, onGoStudent }) {
   const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-
-  if (!open) return null;
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -28,23 +26,20 @@ export default function AdminLoginModal({ open, onClose, onSuccess }) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs animate-fade-up">
-      <div className="relative w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl">
-        <button
-          type="button"
-          onClick={onClose}
-          className="absolute right-4 top-4 rounded-xl p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
-        >
-          <X className="h-5 w-5" />
-        </button>
-
-        <div className="bg-gradient-to-br from-slate-900 to-indigo-950 px-6 py-6 text-white">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-500/25 text-indigo-200 ring-1 ring-white/15">
-            <ShieldCheck className="h-6 w-6" />
+    <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 p-4">
+      <div className="w-full max-w-md overflow-hidden rounded-3xl border border-white/10 bg-white shadow-2xl animate-fade-up">
+        <div className="bg-gradient-to-br from-slate-900 to-indigo-950 px-6 py-7 text-white">
+          <div className="flex items-center justify-between">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-500/25 text-indigo-200 ring-1 ring-white/15">
+              <ShieldCheck className="h-6 w-6" />
+            </div>
+            <span className="rounded-full border border-indigo-400/30 bg-indigo-500/20 px-3 py-1 text-[11px] font-semibold text-indigo-200">
+              Admin Portal
+            </span>
           </div>
-          <h2 className="mt-3 text-xl font-bold">ចូលប្រព័ន្ធសម្រាប់អេតមីន</h2>
-          <p className="mt-1 text-xs text-indigo-200/85">
-            មុខងារស្កេនវិញ្ញាសារ គ្រប់គ្រងសំណួរ និងកំណត់សម្លេង ត្រូវបានអនុញ្ញាតសម្រាប់តែអេតមីនប៉ុណ្ណោះ
+          <h1 className="mt-4 text-2xl font-bold tracking-tight">ផ្ទាំងគ្រប់គ្រងអេតមីន</h1>
+          <p className="mt-1 text-xs leading-relaxed text-indigo-200/85">
+            សូមចូលគណនីអេតមីន ដើម្បីស្កេនដាក់វិញ្ញាសារ គ្រប់គ្រងជំនាញ និងកំណត់សម្លេងខ្មែរ
           </p>
         </div>
 
@@ -88,11 +83,6 @@ export default function AdminLoginModal({ open, onClose, onSuccess }) {
             </div>
           </div>
 
-          <div className="rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs text-slate-500">
-            គណនីលំនាំដើម៖ <code className="font-bold text-slate-700">admin</code> /{' '}
-            <code className="font-bold text-slate-700">admin123</code> (អាចប្តូរបានក្នុង «ការកំណត់»)
-          </div>
-
           <button
             type="submit"
             disabled={loading}
@@ -101,6 +91,21 @@ export default function AdminLoginModal({ open, onClose, onSuccess }) {
             <Lock className="h-4 w-4" />
             {loading ? 'កំពុងផ្ទៀងផ្ទាត់...' : 'ចូលបន្ទះអេតមីន'}
           </button>
+
+          <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500">
+            <span>
+              លំនាំដើម៖ <code className="font-bold text-slate-700">admin</code> /{' '}
+              <code className="font-bold text-slate-700">admin123</code>
+            </span>
+            <button
+              type="button"
+              onClick={onGoStudent}
+              className="inline-flex items-center gap-1 font-semibold text-indigo-600 hover:underline"
+            >
+              <span>ទំព័រសិស្ស</span>
+              <ExternalLink className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </form>
       </div>
     </div>
