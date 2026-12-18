@@ -1,0 +1,75 @@
+@import "tailwindcss";
+
+@layer base {
+  html {
+    font-family: 'Kantumruy Pro', 'Plus Jakarta Sans', 'Noto Sans Khmer', system-ui, -apple-system, sans-serif;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    line-height: 1.7;
+    background-color: #f6f8fc;
+    color: #0f172a;
+  }
+
+  h1, h2, h3, h4 {
+    line-height: 1.45;
+  }
+}
+
+@keyframes answerPop {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.02); }
+  100% { transform: scale(1); }
+}
+
+@keyframes answerShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-6px); }
+  45% { transform: translateX(6px); }
+  70% { transform: translateX(-4px); }
+  85% { transform: translateX(3px); }
+}
+
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes soundBar {
+  0%, 100% { transform: scaleY(0.35); }
+  50% { transform: scaleY(1); }
+}
+
+.animate-answer-pop {
+  animation: answerPop 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-answer-shake {
+  animation: answerShake 0.38s ease-in-out;
+}
+
+.animate-fade-up {
+  animation: fadeUp 0.28s ease-out both;
+}
+
+.sound-bar {
+  animation: soundBar 0.7s ease-in-out infinite;
+  transform-origin: bottom;
+}
+
+.sound-bar-2 {
+  animation: soundBar 0.7s ease-in-out 0.15s infinite;
+  transform-origin: bottom;
+}
+
+.sound-bar-3 {
+  animation: soundBar 0.7s ease-in-out 0.3s infinite;
+  transform-origin: bottom;
+}

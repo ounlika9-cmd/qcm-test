@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env
+.env.local
+server/data/
+server/audio/custom/*
+!server/audio/custom/.gitkeep
+*.log
+.DS_Store
+Thumbs.db
