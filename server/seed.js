@@ -578,7 +578,14 @@ export async function seedInitialData() {
   const row = await db.get('SELECT COUNT(*) AS c FROM majors');
   if (Number(row?.c || 0) > 0) return;
 
+  let seeded = false;
   await db.transaction(async (tx) => {
+    if (db.dialect === 'postgres') {
+      await tx.run('SELECT pg_advisory_xact_lock(738291)');
+    }
+    const inside = await tx.get('SELECT COUNT(*) AS c FROM majors');
+    if (Number(inside?.c || 0) > 0) return;
+
     for (let mIdx = 0; mIdx < SEED_MAJORS.length; mIdx++) {
       const major = SEED_MAJORS[mIdx];
       const mRes = await tx.insert(
@@ -621,7 +628,10 @@ export async function seedInitialData() {
         }
       }
     }
+    seeded = true;
   });
 
-  console.log(`[Seed] Seeded ${SEED_MAJORS.length} majors with sample Khmer QCM exams.`);
+  if (seeded) {
+    console.log(`[Seed] Seeded ${SEED_MAJORS.length} majors with sample Khmer QCM exams.`);
+  }
 }

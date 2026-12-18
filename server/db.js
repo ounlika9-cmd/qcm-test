@@ -315,7 +315,7 @@ export async function getDb() {
         console.log(`[DB] Connected to ${adapter.storageStatus.mode}`);
       }
 
-      // Initialize default settings
+      // Initialize default settings safely across concurrent cold starts
       const defaultSettings = {
         voice_preset: 'female',
         play_chime: 'true',
@@ -324,21 +324,16 @@ export async function getDb() {
       };
 
       for (const [k, v] of Object.entries(defaultSettings)) {
-        const existing = await adapter.get('SELECT value FROM settings WHERE key = ?', [k]);
-        if (!existing) {
-          await adapter.run('INSERT INTO settings (key, value) VALUES (?, ?)', [k, v]);
-        }
-      }
-
-      const secretRow = await adapter.get('SELECT value FROM settings WHERE key = ?', [
-        'jwt_secret',
-      ]);
-      if (!secretRow || !secretRow.value) {
         await adapter.run(
-          'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
-          ['jwt_secret', crypto.randomBytes(32).toString('hex')]
+          'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING',
+          [k, v]
         );
       }
+
+      await adapter.run(
+        'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING',
+        ['jwt_secret', crypto.randomBytes(32).toString('hex')]
+      );
 
       return adapter;
     })().catch((err) => {
