@@ -4,9 +4,11 @@ import { fileURLToPath } from 'node:url';
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const audioDir = path.resolve(__dirname, '../server/audio');
-fs.mkdirSync(audioDir, { recursive: true });
-fs.mkdirSync(path.join(audioDir, 'custom'), { recursive: true });
+const serverAudioDir = path.resolve(__dirname, '../server/audio');
+const publicAudioDir = path.resolve(__dirname, '../public/audio');
+fs.mkdirSync(serverAudioDir, { recursive: true });
+fs.mkdirSync(path.join(serverAudioDir, 'custom'), { recursive: true });
+fs.mkdirSync(publicAudioDir, { recursive: true });
 
 const clips = [
   {
@@ -29,12 +31,51 @@ const clips = [
     text: 'ខុសហើយ',
     voice: 'km-KH-PisethNeural',
   },
+  {
+    filename: 'streak5-female.mp3',
+    text: 'អស្ចារ្យណាស់! ធ្វើបានល្អជាប់គ្នាប្រាំដង!',
+    voice: 'km-KH-SreymomNeural',
+  },
+  {
+    filename: 'streak5-male.mp3',
+    text: 'អស្ចារ្យណាស់! ធ្វើបានល្អជាប់គ្នាប្រាំដង!',
+    voice: 'km-KH-PisethNeural',
+  },
+  {
+    filename: 'result-encourage-female.mp3',
+    text: 'លទ្ធផលរបស់អ្នកនៅក្រោមហុកសិបភាគរយ។ សូមកុំអស់សង្ឃឹម ត្រូវប្រឹងប្រែងសិក្សា និងហ្វឹកហាត់បន្ថែមទៀត ដើម្បីទទួលបានជោគជ័យនៅលើកក្រោយ!',
+    voice: 'km-KH-SreymomNeural',
+  },
+  {
+    filename: 'result-encourage-male.mp3',
+    text: 'លទ្ធផលរបស់អ្នកនៅក្រោមហុកសិបភាគរយ។ សូមកុំអស់សង្ឃឹម ត្រូវប្រឹងប្រែងសិក្សា និងហ្វឹកហាត់បន្ថែមទៀត ដើម្បីទទួលបានជោគជ័យនៅលើកក្រោយ!',
+    voice: 'km-KH-PisethNeural',
+  },
+  {
+    filename: 'result-praise-female.mp3',
+    text: 'សូមអបអរសាទរ! លទ្ធផលរបស់អ្នកលើសហុកសិបភាគរយហើយ។ ពិតជាគួរឱ្យសរសើរ និងត្រេកអរជាមួយនឹងសមិទ្ធិផលដ៏ល្អរបស់អ្នកណាស់!',
+    voice: 'km-KH-SreymomNeural',
+  },
+  {
+    filename: 'result-praise-male.mp3',
+    text: 'សូមអបអរសាទរ! លទ្ធផលរបស់អ្នកលើសហុកសិបភាគរយហើយ។ ពិតជាគួរឱ្យសរសើរ និងត្រេកអរជាមួយនឹងសមិទ្ធិផលដ៏ល្អរបស់អ្នកណាស់!',
+    voice: 'km-KH-PisethNeural',
+  },
+  {
+    filename: 'result-excellent-female.mp3',
+    text: 'អស្ចារ្យបំផុត! សូមអបអរសាទរ និងត្រេកអរយ៉ាងខ្លាំងជាមួយនឹងសមិទ្ធិផលដ៏ឆ្នើមរបស់អ្នក។ អ្នកធ្វើបានពូកែណាស់!',
+    voice: 'km-KH-SreymomNeural',
+  },
+  {
+    filename: 'result-excellent-male.mp3',
+    text: 'អស្ចារ្យបំផុត! សូមអបអរសាទរ និងត្រេកអរយ៉ាងខ្លាំងជាមួយនឹងសមិទ្ធិផលដ៏ឆ្នើមរបស់អ្នក។ អ្នកធ្វើបានពូកែណាស់!',
+    voice: 'km-KH-PisethNeural',
+  },
 ];
 
 async function generateWithEdgeTTS(clip) {
   const tts = new MsEdgeTTS();
   await tts.setMetadata(clip.voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
-  const outPath = path.join(audioDir, clip.filename);
   const { audioStream } = tts.toStream(clip.text);
   const chunks = [];
   for await (const chunk of audioStream) {
@@ -44,7 +85,8 @@ async function generateWithEdgeTTS(clip) {
   if (buf.length < 500) {
     throw new Error(`Audio buffer too small (${buf.length} bytes)`);
   }
-  fs.writeFileSync(outPath, buf);
+  fs.writeFileSync(path.join(serverAudioDir, clip.filename), buf);
+  fs.writeFileSync(path.join(publicAudioDir, clip.filename), buf);
   return buf.length;
 }
 
@@ -59,8 +101,8 @@ async function generateWithGoogleTTS(clip) {
   if (buf.length < 500) {
     throw new Error(`Google TTS buffer too small (${buf.length} bytes)`);
   }
-  const outPath = path.join(audioDir, clip.filename);
-  fs.writeFileSync(outPath, buf);
+  fs.writeFileSync(path.join(serverAudioDir, clip.filename), buf);
+  fs.writeFileSync(path.join(publicAudioDir, clip.filename), buf);
   return buf.length;
 }
 

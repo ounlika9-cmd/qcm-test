@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -12,9 +12,17 @@ import {
   Lightbulb,
   Check,
   X,
+  Flame,
+  Sparkles,
+  BarChart3,
+  Flag,
 } from 'lucide-react';
 import { KHMER_OPTION_LETTERS } from '../utils/majorTheme';
-import { playAnswerVoice, stopCurrentVoice } from '../utils/audioPlayer';
+import {
+  playAnswerVoice,
+  playResultAnalysisVoice,
+  stopCurrentVoice,
+} from '../utils/audioPlayer';
 import { api } from '../api/client';
 
 function formatDuration(sec) {
@@ -46,10 +54,16 @@ export default function QuizPlayer({
   const [currentIndex, setCurrentIndex] = useState(0);
   const [selectedIndex, setSelectedIndex] = useState(null);
   const [answers, setAnswers] = useState([]);
-  const [speakingState, setSpeakingState] = useState(null); // 'correct' | 'wrong' | null
+  const [currentStreak, setCurrentStreak] = useState(0);
+  const [bestStreak, setBestStreak] = useState(0);
+  const [streakMilestone, setStreakMilestone] = useState(0); // >0 when just hit a 5x streak
+  const [speakingState, setSpeakingState] = useState(null); // 'correct' | 'wrong' | 'streak' | null
+  const [resultSpeaking, setResultSpeaking] = useState(false);
   const [finished, setFinished] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+
   const savedAttemptRef = useRef(false);
+  const resultSpokenRef = useRef(false);
 
   const currentQuestion = questions[currentIndex];
   const isAnswered = selectedIndex !== null;
@@ -68,6 +82,83 @@ export default function QuizPlayer({
   useEffect(() => {
     return () => stopCurrentVoice();
   }, []);
+
+  const triggerAnswerVoice = useCallback(
+    (isCorrect, streakCount = 0) => {
+      setSpeakingState(isCorrect ? 'correct' : 'wrong');
+      playAnswerVoice(isCorrect, voiceConfig, {
+        muted,
+        streak: streakCount,
+        onStreakStart: () => setSpeakingState('streak'),
+        onEnd: () => setSpeakingState(null),
+      });
+    },
+    [muted, voiceConfig]
+  );
+
+  const triggerResultVoice = useCallback(
+    (pct) => {
+      if (muted) {
+        setResultSpeaking(false);
+        return;
+      }
+      setResultSpeaking(true);
+      playResultAnalysisVoice(pct, voiceConfig, {
+        muted,
+        onEnd: () => setResultSpeaking(false),
+      });
+    },
+    [muted, voiceConfig]
+  );
+
+  function handleSelectOption(optionIdx) {
+    if (isAnswered || !currentQuestion) return;
+    const correct = optionIdx === currentQuestion.correctIndex;
+    const nextStreak = correct ? currentStreak + 1 : 0;
+
+    setSelectedIndex(optionIdx);
+    setCurrentStreak(nextStreak);
+    if (nextStreak > bestStreak) {
+      setBestStreak(nextStreak);
+    }
+
+    const hitFiveStreak = correct && nextStreak > 0 && nextStreak % 5 === 0;
+    setStreakMilestone(hitFiveStreak ? nextStreak : 0);
+
+    setAnswers((prev) => [
+      ...prev,
+      {
+        questionId: currentQuestion.id,
+        questionText: currentQuestion.questionText,
+        options: currentQuestion.options,
+        selectedIndex: optionIdx,
+        correctIndex: currentQuestion.correctIndex,
+        explanation: currentQuestion.explanation,
+        isCorrect: correct,
+      },
+    ]);
+
+    triggerAnswerVoice(correct, nextStreak);
+  }
+
+  function handleNext() {
+    stopCurrentVoice();
+    setSpeakingState(null);
+    setStreakMilestone(0);
+    if (currentIndex + 1 < questions.length) {
+      setCurrentIndex((i) => i + 1);
+      setSelectedIndex(null);
+    } else {
+      setFinished(true);
+    }
+  }
+
+  function handleFinishNow() {
+    stopCurrentVoice();
+    setSpeakingState(null);
+    setStreakMilestone(0);
+    setFinished(true);
+  }
 
   // Keyboard shortcuts (1-4 / A-D to answer, Enter to advance)
   useEffect(() => {
@@ -88,69 +179,45 @@ export default function QuizPlayer({
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
-  function triggerVoice(isCorrect) {
-    setSpeakingState(isCorrect ? 'correct' : 'wrong');
-    playAnswerVoice(isCorrect, voiceConfig, {
-      muted,
-      onEnd: () => setSpeakingState(null),
-    });
-  }
-
-  function handleSelectOption(optionIdx) {
-    if (isAnswered || !currentQuestion) return;
-    const correct = optionIdx === currentQuestion.correctIndex;
-    setSelectedIndex(optionIdx);
-
-    setAnswers((prev) => [
-      ...prev,
-      {
-        questionId: currentQuestion.id,
-        questionText: currentQuestion.questionText,
-        options: currentQuestion.options,
-        selectedIndex: optionIdx,
-        correctIndex: currentQuestion.correctIndex,
-        explanation: currentQuestion.explanation,
-        isCorrect: correct,
-      },
-    ]);
-
-    triggerVoice(correct);
-  }
-
-  function handleNext() {
-    stopCurrentVoice();
-    setSpeakingState(null);
-    if (currentIndex + 1 < questions.length) {
-      setCurrentIndex((i) => i + 1);
-      setSelectedIndex(null);
-    } else {
-      setFinished(true);
-    }
-  }
-
-  // Save attempt once finished
+  // Save attempt & speak result analysis once finished
   useEffect(() => {
-    if (!finished || savedAttemptRef.current || questions.length === 0) return;
-    savedAttemptRef.current = true;
+    if (!finished || questions.length === 0) return;
+
+    const evaluatedTotal = answers.length || questions.length;
     const totalCorrect = answers.filter((a) => a.isCorrect).length;
-    api
-      .saveAttempt({
-        examId: exam.id,
-        studentName: studentName || 'សិស្ស',
-        score: totalCorrect,
-        total: questions.length,
-        durationSeconds: elapsedSeconds,
-      })
-      .catch(() => {});
-  }, [finished, answers, exam?.id, questions.length, studentName, elapsedSeconds]);
+    const pct = Math.round((totalCorrect / evaluatedTotal) * 100);
+
+    if (!savedAttemptRef.current && answers.length > 0) {
+      savedAttemptRef.current = true;
+      api
+        .saveAttempt({
+          examId: exam.id,
+          studentName: studentName || 'សិស្ស',
+          score: totalCorrect,
+          total: evaluatedTotal,
+          durationSeconds: elapsedSeconds,
+        })
+        .catch(() => {});
+    }
+
+    if (!resultSpokenRef.current) {
+      resultSpokenRef.current = true;
+      triggerResultVoice(pct);
+    }
+  }, [finished, answers, exam?.id, questions.length, studentName, elapsedSeconds, triggerResultVoice]);
 
   function handleRestart() {
     stopCurrentVoice();
     savedAttemptRef.current = false;
+    resultSpokenRef.current = false;
     setCurrentIndex(0);
     setSelectedIndex(null);
     setAnswers([]);
+    setCurrentStreak(0);
+    setBestStreak(0);
+    setStreakMilestone(0);
     setSpeakingState(null);
+    setResultSpeaking(false);
     setElapsedSeconds(0);
     setFinished(false);
   }
@@ -173,21 +240,30 @@ export default function QuizPlayer({
   }
 
   // ========================================================
-  // FINISHED RESULT SCREEN
+  // FINISHED RESULT SCREEN WITH SPOKEN DATA ANALYSIS
   // ========================================================
   if (finished) {
+    const evaluatedTotal = answers.length || questions.length;
     const score = answers.filter((a) => a.isCorrect).length;
     const wrongCount = answers.length - score;
-    const percent = Math.round((score / questions.length) * 100);
+    const percent = Math.round((score / evaluatedTotal) * 100);
+    const avgSec = answers.length > 0 ? Math.round(elapsedSeconds / answers.length) : 0;
 
-    let gradeLabel = 'ព្យាយាមហ្វឹកហាត់បន្ថែមទៀត!';
-    let gradeColor = 'text-rose-600 bg-rose-50 border-rose-200';
+    let gradeTitle = 'ត្រូវប្រឹងប្រែងសិក្សាបន្ថែមទៀត!';
+    let analysisText = `លទ្ធផលរបស់អ្នកទទួលបាន ${percent}% (ក្រោម ៦០%)។ សូមកុំអស់សង្ឃឹម ត្រូវខិតខំប្រឹងប្រែងសិក្សា មើលការពន្យល់ខាងក្រោម និងហ្វឹកហាត់ធ្វើវិញ្ញាសារឡើងវិញបន្ថែមទៀត ដើម្បីទទួលបានពិន្ទុល្អប្រសើរនៅលើកក្រោយ!`;
+    let gradeColor = 'text-rose-700 bg-rose-50 border-rose-200';
+    let analysisAccent = 'bg-rose-600';
+
     if (percent >= 85) {
-      gradeLabel = 'ល្អប្រសើរណាស់! ពូកែមែនទែន';
-      gradeColor = 'text-emerald-700 bg-emerald-50 border-emerald-200';
+      gradeTitle = 'អស្ចារ្យបំផុត! សូមអបអរសាទរ!';
+      analysisText = `ពិតជាគួរឱ្យកោតសរសើរណាស់! អ្នកទទួលបាន ${percent}% (${score}/${evaluatedTotal} សំណួរ)។ សូមត្រេកអរជាមួយនឹងសមិទ្ធិផលដ៏ឆ្នើម និងភាពយកចិត្តទុកដាក់របស់អ្នក!`;
+      gradeColor = 'text-emerald-800 bg-emerald-50 border-emerald-200';
+      analysisAccent = 'bg-emerald-600';
     } else if (percent >= 60) {
-      gradeLabel = 'ល្អណាស់! បន្តព្យាយាមទៀត';
-      gradeColor = 'text-blue-700 bg-blue-50 border-blue-200';
+      gradeTitle = 'អបអរសាទរ! លទ្ធផលលើស ៦០% ហើយ!';
+      analysisText = `សូមសរសើរ និងត្រេកអរជាមួយនឹងសមិទ្ធិផលរបស់អ្នក! អ្នកទទួលបាន ${percent}% (${score}/${evaluatedTotal} សំណួរ) ដែលលើសពីកម្រិត ៦០% ហើយ។ សូមបន្តការខិតខំប្រឹងប្រែងឱ្យកាន់តែពូកែថែមទៀត!`;
+      gradeColor = 'text-blue-800 bg-blue-50 border-blue-200';
+      analysisAccent = 'bg-blue-600';
     }
 
     return (
@@ -198,23 +274,59 @@ export default function QuizPlayer({
             <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-400/20 text-amber-300 ring-1 ring-amber-300/30">
               <Trophy className="h-8 w-8" />
             </div>
-            <h2 className="mt-4 text-2xl font-bold">លទ្ធផលវិញ្ញាសារ</h2>
+            <h2 className="mt-4 text-2xl font-bold">លទ្ធផល និងការវិភាគវិញ្ញាសារ</h2>
             <p className="mt-1 text-sm text-blue-200">{exam.title}</p>
 
             <div className="mt-6 flex items-baseline justify-center gap-2">
               <span className="text-5xl font-extrabold tracking-tight text-white">{percent}%</span>
             </div>
             <div className="mt-3 inline-flex rounded-full border border-white/15 bg-white/10 px-4 py-1 text-sm font-medium text-blue-100">
-              ពិន្ទុ៖ {score} / {questions.length} សំណួរ
+              ពិន្ទុ៖ {score} / {evaluatedTotal} សំណួរ
             </div>
           </div>
 
           <div className="p-6">
-            <div className={`rounded-2xl border px-4 py-3 text-center text-sm font-semibold ${gradeColor}`}>
-              {gradeLabel}
+            {/* Voice Data Analysis Card */}
+            <div className={`rounded-2xl border-2 p-4 sm:p-5 ${gradeColor}`}>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div
+                    className={`flex h-9 w-9 items-center justify-center rounded-xl text-white ${analysisAccent}`}
+                  >
+                    <BarChart3 className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2 text-base font-extrabold">
+                      <span>{gradeTitle}</span>
+                      {resultSpeaking && (
+                        <span className="inline-flex h-4 items-end gap-0.5">
+                          <span className={`sound-bar w-1 h-4 rounded-full ${analysisAccent}`} />
+                          <span className={`sound-bar-2 w-1 h-4 rounded-full ${analysisAccent}`} />
+                          <span className={`sound-bar-3 w-1 h-4 rounded-full ${analysisAccent}`} />
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] font-medium opacity-80">
+                      ការវិភាគទិន្នន័យជាសម្លេងខ្មែរ
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => triggerResultVoice(percent)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-white/80 px-3.5 py-2 text-xs font-bold text-slate-800 shadow-xs ring-1 ring-black/5 transition hover:bg-white"
+                >
+                  <Volume2 className="h-4 w-4 text-indigo-600" />
+                  {resultSpeaking ? 'កំពុងនិយាយ...' : 'ស្តាប់ការវិភាគម្តងទៀត'}
+                </button>
+              </div>
+
+              <p className="mt-3 text-sm leading-relaxed font-medium">{analysisText}</p>
             </div>
 
-            <div className="mt-5 grid grid-cols-3 gap-3 text-center">
+            {/* 4 Data KPI Tiles */}
+            <div className="mt-5 grid grid-cols-2 gap-3 text-center sm:grid-cols-4">
               <div className="rounded-2xl bg-emerald-50 p-3.5">
                 <div className="text-xl font-bold text-emerald-700">{score}</div>
                 <div className="text-xs font-medium text-emerald-600">ត្រឹមត្រូវ</div>
@@ -223,11 +335,17 @@ export default function QuizPlayer({
                 <div className="text-xl font-bold text-rose-700">{wrongCount}</div>
                 <div className="text-xs font-medium text-rose-600">ខុស</div>
               </div>
+              <div className="rounded-2xl bg-amber-50 p-3.5">
+                <div className="text-xl font-bold text-amber-700">{bestStreak}</div>
+                <div className="text-xs font-medium text-amber-700">ត្រូវជាប់គ្នាខ្ពស់បំផុត</div>
+              </div>
               <div className="rounded-2xl bg-slate-100 p-3.5">
                 <div className="text-xl font-bold text-slate-800">
                   {formatDuration(elapsedSeconds)}
                 </div>
-                <div className="text-xs font-medium text-slate-500">រយៈពេល</div>
+                <div className="text-xs font-medium text-slate-500">
+                  មធ្យម {avgSec} វិ./សំណួរ
+                </div>
               </div>
             </div>
 
@@ -242,7 +360,10 @@ export default function QuizPlayer({
               </button>
               <button
                 type="button"
-                onClick={onExit}
+                onClick={() => {
+                  stopCurrentVoice();
+                  onExit();
+                }}
                 className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
               >
                 <ArrowLeft className="h-4 w-4" />
@@ -333,20 +454,40 @@ export default function QuizPlayer({
   return (
     <div className="mx-auto max-w-3xl px-4 py-5 sm:px-6 sm:py-8">
       {/* Top Quiz Control Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <button
-          type="button"
-          onClick={() => {
-            stopCurrentVoice();
-            onExit();
-          }}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 sm:text-sm"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          ចាកចេញ
-        </button>
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              stopCurrentVoice();
+              onExit();
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 sm:text-sm"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            ចាកចេញ
+          </button>
 
-        <div className="flex items-center gap-2 sm:gap-3">
+          {answers.length > 0 && (
+            <button
+              type="button"
+              onClick={handleFinishNow}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 sm:text-sm"
+              title="បញ្ចប់ និងវិភាគពិន្ទុឥឡូវនេះ"
+            >
+              <Flag className="h-3.5 w-3.5" />
+              បញ្ចប់វិញ្ញាសារ
+            </button>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {currentStreak >= 2 && (
+            <span className="inline-flex items-center gap-1 rounded-xl bg-amber-50 px-2.5 py-1.5 text-xs font-bold text-amber-700 ring-1 ring-amber-200 animate-answer-pop">
+              <Flame className="h-3.5 w-3.5 fill-amber-500 text-amber-600" />
+              ជាប់គ្នា {currentStreak}
+            </span>
+          )}
           <span className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs ring-1 ring-slate-200/80">
             <Clock className="h-3.5 w-3.5 text-blue-600" />
             {formatDuration(elapsedSeconds)}
@@ -456,9 +597,28 @@ export default function QuizPlayer({
           })}
         </div>
 
-        {/* Instant Voice Feedback Banner + Explanation */}
+        {/* Instant Voice Feedback Banner + 5-Streak Praise + Explanation */}
         {isAnswered && (
           <div className="mt-6 space-y-4 animate-fade-up">
+            {/* 5-in-a-row Celebration Banner */}
+            {streakMilestone > 0 && (
+              <div className="flex items-center gap-3.5 rounded-2xl border-2 border-amber-300 bg-gradient-to-r from-amber-50 via-yellow-50 to-orange-50 px-4 py-3.5 text-amber-950 shadow-sm animate-answer-pop">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-500 to-orange-500 text-white shadow-xs">
+                  <Sparkles className="h-6 w-6" />
+                </div>
+                <div className="flex-1">
+                  <div className="text-base font-extrabold text-amber-900 sm:text-lg">
+                    អស្ចារ្យណាស់! ធ្វើបានល្អជាប់គ្នា ៥ ដង!
+                  </div>
+                  <div className="text-xs font-semibold text-amber-700">
+                    {streakMilestone > 5
+                      ? `កំពូលសមត្ថភាព! អ្នកឆ្លើយត្រូវជាប់គ្នាបាន ${streakMilestone} សំណួរហើយ!`
+                      : 'បន្តការផ្តោតអារម្មណ៍ និងភាពឈ្លាសវៃរបស់អ្នកតទៅទៀត!'}
+                  </div>
+                </div>
+              </div>
+            )}
+
             <div
               className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 px-4 py-3.5 ${
                 isCurrentCorrect
@@ -514,7 +674,9 @@ export default function QuizPlayer({
 
               <button
                 type="button"
-                onClick={() => triggerVoice(isCurrentCorrect)}
+                onClick={() =>
+                  triggerAnswerVoice(isCurrentCorrect, streakMilestone || 0)
+                }
                 className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
                   isCurrentCorrect
                     ? 'bg-emerald-600/15 text-emerald-800 hover:bg-emerald-600/25'
@@ -543,7 +705,7 @@ export default function QuizPlayer({
                 className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-slate-900 px-6 py-3.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 sm:w-auto"
               >
                 <span>
-                  {currentIndex + 1 < questions.length ? 'សំណួរបន្ទាប់' : 'មើលលទ្ធផលសរុប'}
+                  {currentIndex + 1 < questions.length ? 'សំណួរបន្ទាប់' : 'មើលលទ្ធផល និងការវិភាគ'}
                 </span>
                 <ArrowRight className="h-4 w-4" />
               </button>

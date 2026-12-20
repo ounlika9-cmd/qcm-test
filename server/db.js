@@ -418,6 +418,10 @@ export async function getVoiceConfig() {
     hasCustomWrong,
     correctUrl,
     wrongUrl,
+    streak5Url: `/audio/streak5-${fallbackGender}.mp3`,
+    resultEncourageUrl: `/audio/result-encourage-${fallbackGender}.mp3`,
+    resultPraiseUrl: `/audio/result-praise-${fallbackGender}.mp3`,
+    resultExcellentUrl: `/audio/result-excellent-${fallbackGender}.mp3`,
     defaultUrls: {
       female: {
         correct: '/audio/default-correct-female.mp3',
