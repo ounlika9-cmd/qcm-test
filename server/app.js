@@ -28,6 +28,7 @@ import {
   parseQcmText,
 } from './scanner.js';
 import { seedInitialData } from './seed.js';
+import { synthesizeKhmerSpeech, normalizeSpeechText } from './tts.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.resolve(__dirname, '../dist');
@@ -204,6 +205,22 @@ app.get(
     res.setHeader('Content-Type', file.mimeType);
     res.setHeader('Cache-Control', 'no-store');
     res.send(file.buffer);
+  })
+);
+
+// Dynamically synthesizes natural Khmer speech (questions, options, and correct answers)
+app.get(
+  '/api/tts',
+  ah(async (req, res) => {
+    const text = normalizeSpeechText(req.query.text);
+    if (!text) {
+      return res.status(400).json({ error: 'សូមបញ្ចូលអត្ថបទសម្រាប់អានជាសម្លេង' });
+    }
+    const voice = req.query.voice === 'male' ? 'male' : 'female';
+    const mp3Buffer = await synthesizeKhmerSpeech(text, voice);
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=604800');
+    res.send(mp3Buffer);
   })
 );
 

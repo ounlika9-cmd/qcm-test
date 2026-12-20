@@ -24,6 +24,7 @@
     "jsonwebtoken": "^9.0.2",
     "lucide-react": "^0.468.0",
     "multer": "^2.0.0",
+    "msedge-tts": "^2.0.3",
     "pdfjs-dist": "^4.9.155",
     "pg": "^8.23.1",
     "react": "^19.0.0",
@@ -33,7 +34,6 @@
   "devDependencies": {
     "@tailwindcss/vite": "^4.0.14",
     "@vitejs/plugin-react": "^4.7.0",
-    "msedge-tts": "^2.0.3",
     "tailwindcss": "^4.0.14",
     "vite": "^6.2.2"
   }

@@ -1,6 +1,9 @@
+import { KHMER_OPTION_LETTERS } from './majorTheme';
+
 let currentAudio = null;
 let audioCtx = null;
 let playbackSeq = 0;
+const prefetchedTtsUrls = new Set();
 
 function getAudioContext() {
   if (typeof window === 'undefined') return null;
@@ -72,7 +75,7 @@ export function playCelebrationFanfare() {
 }
 
 function speakFallbackKhmer(text) {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  if (!text || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
   try {
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(text);
@@ -104,7 +107,62 @@ export function stopCurrentVoice() {
   }
 }
 
-function playSingleClip(url, fallbackText, seq, onFinish) {
+function cleanSpeechPunctuation(str) {
+  return String(str || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[។!?]+$/g, '');
+}
+
+/**
+ * Formats a QCM question + options + closing prompt into natural Khmer speech text.
+ */
+export function formatQuestionSpeechText(questionText, options = []) {
+  const qPart = cleanSpeechPunctuation(questionText);
+  const optionParts = (options || []).map((opt, idx) => {
+    const letter = KHMER_OPTION_LETTERS[idx] || String.fromCharCode(65 + idx);
+    return `${letter}៖ ${cleanSpeechPunctuation(opt)}`;
+  });
+
+  if (!qPart && optionParts.length === 0) return '';
+  const body = [qPart, ...optionParts].filter(Boolean).join('។ ');
+  return `${body}។ សូមជ្រើសរើសចម្លើយ`;
+}
+
+/**
+ * Formats the wrong-answer correction speech: "ចម្លើយគឺ <letter>។ <correctOption>"
+ */
+export function formatCorrectionSpeechText(correctIndex, options = []) {
+  const letter = KHMER_OPTION_LETTERS[correctIndex] || String.fromCharCode(65 + correctIndex);
+  const answerText = cleanSpeechPunctuation(options?.[correctIndex] || '');
+  if (!answerText) return `ចម្លើយគឺ ${letter}`;
+  return `ចម្លើយគឺ ${letter}។ ${answerText}`;
+}
+
+export function buildTtsUrl(text, voiceConfig) {
+  const voice = voiceConfig?.preset === 'male' ? 'male' : 'female';
+  return `/api/tts?voice=${voice}&text=${encodeURIComponent(String(text || '').trim())}`;
+}
+
+export function prefetchTts(text, voiceConfig) {
+  if (typeof window === 'undefined' || !text) return;
+  const url = buildTtsUrl(text, voiceConfig);
+  if (prefetchedTtsUrls.has(url)) return;
+  if (prefetchedTtsUrls.size > 60) {
+    const first = prefetchedTtsUrls.values().next().value;
+    prefetchedTtsUrls.delete(first);
+  }
+  prefetchedTtsUrls.add(url);
+  fetch(url).catch(() => {});
+}
+
+function playSingleClip(
+  url,
+  fallbackText,
+  seq,
+  onFinish,
+  { allowSpeechFallback = true, onBlocked } = {}
+) {
   if (seq !== playbackSeq) return;
   const finalUrl = url.includes('/api/voice-file/')
     ? `${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}`
@@ -122,28 +180,75 @@ function playSingleClip(url, fallbackText, seq, onFinish) {
   audio.onerror = () => {
     if (currentAudio === audio) currentAudio = null;
     if (seq === playbackSeq) {
-      speakFallbackKhmer(fallbackText);
+      if (allowSpeechFallback && fallbackText) {
+        speakFallbackKhmer(fallbackText);
+      }
       if (onFinish) onFinish();
     }
   };
 
-  audio.play().catch(() => {
+  audio.play().catch((err) => {
     if (currentAudio === audio) currentAudio = null;
-    if (seq === playbackSeq) {
-      speakFallbackKhmer(fallbackText);
-      if (onFinish) onFinish();
+    if (seq !== playbackSeq) return;
+    if (err?.name === 'NotAllowedError' && onBlocked) {
+      onBlocked();
+      return;
     }
+    if (allowSpeechFallback && fallbackText) {
+      speakFallbackKhmer(fallbackText);
+    }
+    if (onFinish) onFinish();
+  });
+}
+
+/**
+ * Speaks the question + choices + "សូមជ្រើសរើសចម្លើយ" via the Khmer TTS endpoint.
+ */
+export function playQuestionVoice(
+  questionText,
+  options,
+  voiceConfig,
+  { muted = false, onStart, onEnd, onBlocked } = {}
+) {
+  if (muted) {
+    stopCurrentVoice();
+    if (onEnd) onEnd();
+    return;
+  }
+
+  const speechText = formatQuestionSpeechText(questionText, options);
+  if (!speechText) {
+    if (onEnd) onEnd();
+    return;
+  }
+
+  stopCurrentVoice();
+  const seq = playbackSeq;
+  if (onStart) onStart();
+
+  const ttsUrl = buildTtsUrl(speechText, voiceConfig);
+  playSingleClip(ttsUrl, '', seq, onEnd, {
+    allowSpeechFallback: false,
+    onBlocked,
   });
 }
 
 /**
  * Plays the configured Khmer voice ("ត្រឹមត្រូវ" or "ខុសហើយ") + optional chime.
- * If streak reaches a multiple of 5 (5, 10, 15...), chains the 5-streak praise clip right after!
+ * - On wrong answers with correctionText: chains "ចម្លើយគឺ ..." right after "ខុសហើយ!".
+ * - On 5-in-a-row streak: chains the 5-streak praise clip right after "ត្រឹមត្រូវ!".
  */
 export function playAnswerVoice(
   isCorrect,
   voiceConfig,
-  { muted = false, streak = 0, onStreakStart, onEnd } = {}
+  {
+    muted = false,
+    streak = 0,
+    correctionText = '',
+    onStreakStart,
+    onCorrectionStart,
+    onEnd,
+  } = {}
 ) {
   if (muted) {
     if (onEnd) onEnd();
@@ -165,6 +270,11 @@ export function playAnswerVoice(
   const fallbackText = isCorrect ? 'ត្រឹមត្រូវ' : 'ខុសហើយ';
   const hasFiveStreak = isCorrect && streak > 0 && streak % 5 === 0;
   const streak5Url = voiceConfig?.streak5Url || '/audio/streak5-female.mp3';
+  const hasCorrection = !isCorrect && Boolean(correctionText);
+
+  if (hasCorrection) {
+    prefetchTts(correctionText, voiceConfig);
+  }
 
   const delay = shouldChime ? 200 : 0;
   setTimeout(() => {
@@ -181,6 +291,14 @@ export function playAnswerVoice(
             onEnd
           );
         }, shouldChime ? 280 : 60);
+      } else if (hasCorrection && seq === playbackSeq) {
+        if (onCorrectionStart) onCorrectionStart();
+        const correctionUrl = buildTtsUrl(correctionText, voiceConfig);
+        setTimeout(() => {
+          playSingleClip(correctionUrl, '', seq, onEnd, {
+            allowSpeechFallback: false,
+          });
+        }, 120);
       } else if (onEnd) {
         onEnd();
       }

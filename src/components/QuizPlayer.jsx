@@ -17,11 +17,16 @@ import {
   BarChart3,
   Flag,
   Home,
+  Square,
 } from 'lucide-react';
 import { KHMER_OPTION_LETTERS } from '../utils/majorTheme';
 import {
   playAnswerVoice,
+  playQuestionVoice,
   playResultAnalysisVoice,
+  formatQuestionSpeechText,
+  formatCorrectionSpeechText,
+  prefetchTts,
   stopCurrentVoice,
 } from '../utils/audioPlayer';
 import { api } from '../api/client';
@@ -63,7 +68,9 @@ export default function QuizPlayer({
   const [currentStreak, setCurrentStreak] = useState(0);
   const [bestStreak, setBestStreak] = useState(0);
   const [streakMilestone, setStreakMilestone] = useState(0);
-  const [speakingState, setSpeakingState] = useState(null); // 'correct' | 'wrong' | 'streak' | null
+  const [speakingState, setSpeakingState] = useState(null); // 'correct' | 'wrong' | 'correction' | 'streak' | null
+  const [questionSpeaking, setQuestionSpeaking] = useState(false);
+  const [questionAudioBlocked, setQuestionAudioBlocked] = useState(false);
   const [resultSpeaking, setResultSpeaking] = useState(false);
   const [finished, setFinished] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -92,18 +99,88 @@ export default function QuizPlayer({
     return () => stopCurrentVoice();
   }, []);
 
+  useEffect(() => {
+    if (muted) {
+      stopCurrentVoice();
+      setQuestionSpeaking(false);
+      setSpeakingState(null);
+      setResultSpeaking(false);
+    }
+  }, [muted]);
+
   const triggerAnswerVoice = useCallback(
-    (isCorrect, streakCount = 0) => {
+    (isCorrect, streakCount = 0, correctionText = '') => {
       setSpeakingState(isCorrect ? 'correct' : 'wrong');
       playAnswerVoice(isCorrect, voiceConfig, {
         muted,
         streak: streakCount,
+        correctionText,
         onStreakStart: () => setSpeakingState('streak'),
+        onCorrectionStart: () => setSpeakingState('correction'),
         onEnd: () => setSpeakingState(null),
       });
     },
     [muted, voiceConfig]
   );
+
+  // Auto-read each new question + options + "សូមជ្រើសរើសចម្លើយ" aloud
+  useEffect(() => {
+    if (finished || !currentQuestion || isAnswered || muted) {
+      setQuestionSpeaking(false);
+      return;
+    }
+
+    playQuestionVoice(currentQuestion.questionText, currentQuestion.options, voiceConfig, {
+      muted: false,
+      onStart: () => {
+        setQuestionAudioBlocked(false);
+        setQuestionSpeaking(true);
+      },
+      onEnd: () => setQuestionSpeaking(false),
+      onBlocked: () => {
+        setQuestionSpeaking(false);
+        setQuestionAudioBlocked(true);
+      },
+    });
+  }, [finished, currentIndex, isAnswered, muted, voiceConfig, currentQuestion]);
+
+  // Background prefetch wrong-answer correction + next question TTS for zero lag
+  useEffect(() => {
+    if (finished || !currentQuestion || muted) return;
+
+    const correction = formatCorrectionSpeechText(
+      currentQuestion.correctIndex,
+      currentQuestion.options
+    );
+    prefetchTts(correction, voiceConfig);
+
+    const nextQ = currentIndex + 1 < batchEnd ? questions[currentIndex + 1] : null;
+    if (nextQ) {
+      const nextSpeech = formatQuestionSpeechText(nextQ.questionText, nextQ.options);
+      prefetchTts(nextSpeech, voiceConfig);
+    }
+  }, [finished, currentIndex, batchEnd, questions, currentQuestion, muted, voiceConfig]);
+
+  const handleToggleQuestionSpeech = useCallback(() => {
+    if (!currentQuestion) return;
+    if (questionSpeaking) {
+      stopCurrentVoice();
+      setQuestionSpeaking(false);
+      return;
+    }
+    playQuestionVoice(currentQuestion.questionText, currentQuestion.options, voiceConfig, {
+      muted: false,
+      onStart: () => {
+        setQuestionAudioBlocked(false);
+        setQuestionSpeaking(true);
+      },
+      onEnd: () => setQuestionSpeaking(false),
+      onBlocked: () => {
+        setQuestionSpeaking(false);
+        setQuestionAudioBlocked(true);
+      },
+    });
+  }, [currentQuestion, questionSpeaking, voiceConfig]);
 
   const triggerResultVoice = useCallback(
     (pct) => {
@@ -124,7 +201,12 @@ export default function QuizPlayer({
     if (isAnswered || !currentQuestion) return;
     const correct = optionIdx === currentQuestion.correctIndex;
     const nextStreak = correct ? currentStreak + 1 : 0;
+    const correctionText = !correct
+      ? formatCorrectionSpeechText(currentQuestion.correctIndex, currentQuestion.options)
+      : '';
 
+    setQuestionSpeaking(false);
+    setQuestionAudioBlocked(false);
     setSelectedIndex(optionIdx);
     setCurrentStreak(nextStreak);
     if (nextStreak > bestStreak) {
@@ -149,7 +231,7 @@ export default function QuizPlayer({
       },
     ]);
 
-    triggerAnswerVoice(correct, nextStreak);
+    triggerAnswerVoice(correct, nextStreak, correctionText);
   }
 
   function handleNext() {
@@ -643,10 +725,41 @@ export default function QuizPlayer({
         key={currentQuestion.id || currentIndex}
         className="mt-5 rounded-3xl border border-slate-200/90 bg-white p-5 shadow-md shadow-slate-200/40 sm:p-7 animate-fade-up"
       >
-        <div className="inline-flex items-center gap-2 rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700">
-          <span>សំណួរទី {currentIndex + 1}</span>
-          <span className="text-blue-300">•</span>
-          <span>{exam.majorNameKm}</span>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex items-center gap-2 rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700">
+            <span>សំណួរទី {currentIndex + 1}</span>
+            <span className="text-blue-300">•</span>
+            <span>{exam.majorNameKm}</span>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleToggleQuestionSpeech}
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition ${
+              questionSpeaking
+                ? 'bg-indigo-600 text-white shadow-xs hover:bg-indigo-700'
+                : questionAudioBlocked
+                  ? 'animate-pulse bg-amber-100 text-amber-800 hover:bg-amber-200'
+                  : 'bg-slate-100 text-slate-700 hover:bg-blue-50 hover:text-blue-700'
+            }`}
+          >
+            {questionSpeaking ? (
+              <>
+                <span className="inline-flex h-3 items-end gap-0.5">
+                  <span className="sound-bar h-3 w-0.5 rounded-full bg-white" />
+                  <span className="sound-bar-2 h-3 w-0.5 rounded-full bg-white" />
+                  <span className="sound-bar-3 h-3 w-0.5 rounded-full bg-white" />
+                </span>
+                <Square className="h-3 w-3 fill-current" />
+                <span>កំពុងអានសំណួរ...</span>
+              </>
+            ) : (
+              <>
+                <Volume2 className="h-3.5 w-3.5" />
+                <span>{questionAudioBlocked ? 'ចុចស្តាប់សំណួរ' : 'ស្តាប់សំណួរ'}</span>
+              </>
+            )}
+          </button>
         </div>
 
         <h2 className="mt-4 text-lg font-bold leading-relaxed text-slate-900 sm:text-xl">
@@ -774,10 +887,12 @@ export default function QuizPlayer({
                   </div>
                   {!isCurrentCorrect && (
                     <div className="text-xs font-medium text-rose-700 sm:text-sm">
-                      ចម្លើយដែលត្រឹមត្រូវគឺជម្រើស{' '}
+                      ចម្លើយគឺ{' '}
                       <span className="font-bold">
                         {KHMER_OPTION_LETTERS[currentQuestion.correctIndex] ||
                           String.fromCharCode(65 + currentQuestion.correctIndex)}
+                        ។{' '}
+                        {currentQuestion.options?.[currentQuestion.correctIndex]}
                       </span>
                     </div>
                   )}
@@ -787,7 +902,16 @@ export default function QuizPlayer({
               <button
                 type="button"
                 onClick={() =>
-                  triggerAnswerVoice(isCurrentCorrect, streakMilestone || 0)
+                  triggerAnswerVoice(
+                    isCurrentCorrect,
+                    streakMilestone || 0,
+                    !isCurrentCorrect
+                      ? formatCorrectionSpeechText(
+                          currentQuestion.correctIndex,
+                          currentQuestion.options
+                        )
+                      : ''
+                  )
                 }
                 className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
                   isCurrentCorrect
