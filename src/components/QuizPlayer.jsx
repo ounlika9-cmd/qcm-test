@@ -16,6 +16,7 @@ import {
   Sparkles,
   BarChart3,
   Flag,
+  Home,
 } from 'lucide-react';
 import { KHMER_OPTION_LETTERS } from '../utils/majorTheme';
 import {
@@ -24,6 +25,8 @@ import {
   stopCurrentVoice,
 } from '../utils/audioPlayer';
 import { api } from '../api/client';
+
+const BATCH_SIZE = 10;
 
 function formatDuration(sec) {
   const m = Math.floor(sec / 60);
@@ -38,6 +41,7 @@ export default function QuizPlayer({
   voiceConfig,
   muted,
   onToggleMute,
+  onGoHome,
   onExit,
 }) {
   const questions = useMemo(() => {
@@ -51,20 +55,25 @@ export default function QuizPlayer({
     return list;
   }, [exam, shuffleQuestions]);
 
+  const [batchStart, setBatchStart] = useState(0);
+  const [roundNumber, setRoundNumber] = useState(1);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [selectedIndex, setSelectedIndex] = useState(null);
   const [answers, setAnswers] = useState([]);
   const [currentStreak, setCurrentStreak] = useState(0);
   const [bestStreak, setBestStreak] = useState(0);
-  const [streakMilestone, setStreakMilestone] = useState(0); // >0 when just hit a 5x streak
+  const [streakMilestone, setStreakMilestone] = useState(0);
   const [speakingState, setSpeakingState] = useState(null); // 'correct' | 'wrong' | 'streak' | null
   const [resultSpeaking, setResultSpeaking] = useState(false);
   const [finished, setFinished] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
-  const savedAttemptRef = useRef(false);
-  const resultSpokenRef = useRef(false);
+  const savedRoundRef = useRef(0);
+  const resultSpokenRoundRef = useRef(0);
 
+  const batchEnd = Math.min(batchStart + BATCH_SIZE, questions.length);
+  const batchTotal = Math.max(1, batchEnd - batchStart);
+  const totalRounds = Math.max(1, Math.ceil(questions.length / BATCH_SIZE));
   const currentQuestion = questions[currentIndex];
   const isAnswered = selectedIndex !== null;
   const isCurrentCorrect =
@@ -128,6 +137,8 @@ export default function QuizPlayer({
     setAnswers((prev) => [
       ...prev,
       {
+        roundNumber,
+        questionNumber: currentIndex + 1,
         questionId: currentQuestion.id,
         questionText: currentQuestion.questionText,
         options: currentQuestion.options,
@@ -145,11 +156,12 @@ export default function QuizPlayer({
     stopCurrentVoice();
     setSpeakingState(null);
     setStreakMilestone(0);
-    if (currentIndex + 1 < questions.length) {
+    if (currentIndex + 1 < batchEnd) {
       setCurrentIndex((i) => i + 1);
       setSelectedIndex(null);
     } else {
       setFinished(true);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   }
 
@@ -158,6 +170,22 @@ export default function QuizPlayer({
     setSpeakingState(null);
     setStreakMilestone(0);
     setFinished(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function handleContinueNextBatch() {
+    stopCurrentVoice();
+    setResultSpeaking(false);
+    const nextStart = isAnswered ? currentIndex + 1 : currentIndex;
+    if (nextStart >= questions.length) return;
+    setBatchStart(nextStart);
+    setRoundNumber((r) => r + 1);
+    setCurrentIndex(nextStart);
+    setSelectedIndex(null);
+    setStreakMilestone(0);
+    setSpeakingState(null);
+    setFinished(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   // Keyboard shortcuts (1-4 / A-D to answer, Enter to advance)
@@ -179,16 +207,22 @@ export default function QuizPlayer({
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
-  // Save attempt & speak result analysis once finished
+  const roundAnswers = useMemo(
+    () => answers.filter((a) => a.roundNumber === roundNumber),
+    [answers, roundNumber]
+  );
+
+  // Save attempt & speak result analysis once round/quiz finished
   useEffect(() => {
     if (!finished || questions.length === 0) return;
 
-    const evaluatedTotal = answers.length || questions.length;
-    const totalCorrect = answers.filter((a) => a.isCorrect).length;
+    const activeAnswers = roundAnswers.length > 0 ? roundAnswers : answers;
+    const evaluatedTotal = activeAnswers.length || batchTotal;
+    const totalCorrect = activeAnswers.filter((a) => a.isCorrect).length;
     const pct = Math.round((totalCorrect / evaluatedTotal) * 100);
 
-    if (!savedAttemptRef.current && answers.length > 0) {
-      savedAttemptRef.current = true;
+    if (savedRoundRef.current !== roundNumber && activeAnswers.length > 0) {
+      savedRoundRef.current = roundNumber;
       api
         .saveAttempt({
           examId: exam.id,
@@ -200,16 +234,29 @@ export default function QuizPlayer({
         .catch(() => {});
     }
 
-    if (!resultSpokenRef.current) {
-      resultSpokenRef.current = true;
+    if (resultSpokenRoundRef.current !== roundNumber) {
+      resultSpokenRoundRef.current = roundNumber;
       triggerResultVoice(pct);
     }
-  }, [finished, answers, exam?.id, questions.length, studentName, elapsedSeconds, triggerResultVoice]);
+  }, [
+    finished,
+    roundNumber,
+    roundAnswers,
+    answers,
+    batchTotal,
+    exam?.id,
+    questions.length,
+    studentName,
+    elapsedSeconds,
+    triggerResultVoice,
+  ]);
 
   function handleRestart() {
     stopCurrentVoice();
-    savedAttemptRef.current = false;
-    resultSpokenRef.current = false;
+    savedRoundRef.current = 0;
+    resultSpokenRoundRef.current = 0;
+    setBatchStart(0);
+    setRoundNumber(1);
     setCurrentIndex(0);
     setSelectedIndex(null);
     setAnswers([]);
@@ -222,7 +269,7 @@ export default function QuizPlayer({
     setFinished(false);
   }
 
-  const liveScore = answers.filter((a) => a.isCorrect).length;
+  const liveRoundCorrect = roundAnswers.filter((a) => a.isCorrect).length;
 
   if (!questions.length) {
     return (
@@ -240,17 +287,27 @@ export default function QuizPlayer({
   }
 
   // ========================================================
-  // FINISHED RESULT SCREEN WITH SPOKEN DATA ANALYSIS
+  // ROUND / END-OF-LESSON RESULT SCREEN WITH SPOKEN ANALYSIS
   // ========================================================
   if (finished) {
-    const evaluatedTotal = answers.length || questions.length;
-    const score = answers.filter((a) => a.isCorrect).length;
-    const wrongCount = answers.length - score;
+    const activeAnswers = roundAnswers.length > 0 ? roundAnswers : answers;
+    const evaluatedTotal = activeAnswers.length || batchTotal;
+    const score = activeAnswers.filter((a) => a.isCorrect).length;
+    const wrongCount = activeAnswers.length - score;
     const percent = Math.round((score / evaluatedTotal) * 100);
-    const avgSec = answers.length > 0 ? Math.round(elapsedSeconds / answers.length) : 0;
+    const avgSec = activeAnswers.length > 0 ? Math.round(elapsedSeconds / answers.length) : 0;
+
+    const nextStart = isAnswered ? currentIndex + 1 : currentIndex;
+    const remainingCount = Math.max(0, questions.length - nextStart);
+    const hasMoreQuestions = remainingCount > 0;
+    const nextBatchCount = Math.min(BATCH_SIZE, remainingCount);
+
+    const cumulativeCorrect = answers.filter((a) => a.isCorrect).length;
+    const cumulativePercent =
+      answers.length > 0 ? Math.round((cumulativeCorrect / answers.length) * 100) : 0;
 
     let gradeTitle = 'ត្រូវប្រឹងប្រែងសិក្សាបន្ថែមទៀត!';
-    let analysisText = `លទ្ធផលរបស់អ្នកទទួលបាន ${percent}% (ក្រោម ៦០%)។ សូមកុំអស់សង្ឃឹម ត្រូវខិតខំប្រឹងប្រែងសិក្សា មើលការពន្យល់ខាងក្រោម និងហ្វឹកហាត់ធ្វើវិញ្ញាសារឡើងវិញបន្ថែមទៀត ដើម្បីទទួលបានពិន្ទុល្អប្រសើរនៅលើកក្រោយ!`;
+    let analysisText = `លទ្ធផលជុំនេះទទួលបាន ${percent}% (ក្រោម ៦០%)។ សូមកុំអស់សង្ឃឹម ត្រូវខិតខំប្រឹងប្រែងសិក្សា មើលការពន្យល់ខាងក្រោម និងហ្វឹកហាត់បន្ថែមទៀត ដើម្បីទទួលបានពិន្ទុល្អប្រសើរនៅលើកក្រោយ!`;
     let gradeColor = 'text-rose-700 bg-rose-50 border-rose-200';
     let analysisAccent = 'bg-rose-600';
 
@@ -274,14 +331,26 @@ export default function QuizPlayer({
             <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-400/20 text-amber-300 ring-1 ring-amber-300/30">
               <Trophy className="h-8 w-8" />
             </div>
-            <h2 className="mt-4 text-2xl font-bold">លទ្ធផល និងការវិភាគវិញ្ញាសារ</h2>
+            <div className="mt-3 inline-flex rounded-full border border-white/15 bg-white/10 px-3 py-0.5 text-xs font-semibold text-amber-200">
+              {hasMoreQuestions
+                ? `បញ្ចប់ជុំទី ${roundNumber} • នៅសល់ ${remainingCount} សំណួរទៀត`
+                : `បានបញ្ចប់មេរៀនទាំងស្រុង (${answers.length}/${questions.length} សំណួរ)`}
+            </div>
+            <h2 className="mt-2 text-2xl font-bold">លទ្ធផល និងការវិភាគវិញ្ញាសារ</h2>
             <p className="mt-1 text-sm text-blue-200">{exam.title}</p>
 
-            <div className="mt-6 flex items-baseline justify-center gap-2">
+            <div className="mt-5 flex items-baseline justify-center gap-2">
               <span className="text-5xl font-extrabold tracking-tight text-white">{percent}%</span>
             </div>
-            <div className="mt-3 inline-flex rounded-full border border-white/15 bg-white/10 px-4 py-1 text-sm font-medium text-blue-100">
-              ពិន្ទុ៖ {score} / {evaluatedTotal} សំណួរ
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+              <span className="inline-flex rounded-full border border-white/15 bg-white/10 px-4 py-1 text-sm font-medium text-blue-100">
+                ពិន្ទុជុំនេះ៖ {score} / {evaluatedTotal} សំណួរ
+              </span>
+              {roundNumber > 1 && (
+                <span className="inline-flex rounded-full border border-emerald-400/30 bg-emerald-500/20 px-4 py-1 text-sm font-medium text-emerald-200">
+                  ពិន្ទុសរុបមេរៀន៖ {cumulativeCorrect} / {answers.length} ({cumulativePercent}%)
+                </span>
+              )}
             </div>
           </div>
 
@@ -329,11 +398,11 @@ export default function QuizPlayer({
             <div className="mt-5 grid grid-cols-2 gap-3 text-center sm:grid-cols-4">
               <div className="rounded-2xl bg-emerald-50 p-3.5">
                 <div className="text-xl font-bold text-emerald-700">{score}</div>
-                <div className="text-xs font-medium text-emerald-600">ត្រឹមត្រូវ</div>
+                <div className="text-xs font-medium text-emerald-600">ត្រូវជុំនេះ</div>
               </div>
               <div className="rounded-2xl bg-rose-50 p-3.5">
                 <div className="text-xl font-bold text-rose-700">{wrongCount}</div>
-                <div className="text-xs font-medium text-rose-600">ខុស</div>
+                <div className="text-xs font-medium text-rose-600">ខុសជុំនេះ</div>
               </div>
               <div className="rounded-2xl bg-amber-50 p-3.5">
                 <div className="text-xl font-bold text-amber-700">{bestStreak}</div>
@@ -349,35 +418,77 @@ export default function QuizPlayer({
               </div>
             </div>
 
+            {/* Action Buttons: Continue Next 10 Questions vs Go Home */}
             <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-              <button
-                type="button"
-                onClick={handleRestart}
-                className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700"
-              >
-                <RotateCcw className="h-4 w-4" />
-                ធ្វើវិញ្ញាសារម្តងទៀត
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  stopCurrentVoice();
-                  onExit();
-                }}
-                className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
-              >
-                <ArrowLeft className="h-4 w-4" />
-                ត្រឡប់ទៅបញ្ជីវិញ្ញាសារ
-              </button>
+              {hasMoreQuestions ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleContinueNextBatch}
+                    className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-blue-600 px-5 py-3.5 text-sm font-bold text-white shadow-sm shadow-blue-600/20 transition hover:bg-blue-700"
+                  >
+                    <span>សំណួរបន្ត ({nextBatchCount} សំណួរ)</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      stopCurrentVoice();
+                      if (onGoHome) onGoHome();
+                      else onExit();
+                    }}
+                    className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-5 py-3.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                  >
+                    <Home className="h-4 w-4" />
+                    ត្រឡប់ទៅទំព័រដើម
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleRestart}
+                    className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-blue-600 px-5 py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700"
+                  >
+                    <RotateCcw className="h-4 w-4" />
+                    ធ្វើវិញ្ញាសារម្តងទៀត
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      stopCurrentVoice();
+                      if (onGoHome) onGoHome();
+                      else onExit();
+                    }}
+                    className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-5 py-3.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                  >
+                    <Home className="h-4 w-4" />
+                    ត្រឡប់ទៅទំព័រដើម
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      stopCurrentVoice();
+                      onExit();
+                    }}
+                    className="inline-flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-100"
+                  >
+                    <ArrowLeft className="h-4 w-4" />
+                    បញ្ជីមេរៀន
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>
 
-        {/* Review Answers */}
+        {/* Review Answers for this round */}
         <div className="mt-8">
-          <h3 className="text-lg font-bold text-slate-900">ពិនិត្យចម្លើយលម្អិត</h3>
+          <h3 className="text-lg font-bold text-slate-900">
+            ពិនិត្យចម្លើយលម្អិត (ជុំទី {roundNumber})
+          </h3>
           <div className="mt-4 space-y-4">
-            {answers.map((ans, idx) => (
+            {activeAnswers.map((ans, idx) => (
               <div
                 key={idx}
                 className={`rounded-2xl border bg-white p-5 shadow-xs ${
@@ -386,7 +497,7 @@ export default function QuizPlayer({
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="text-sm font-bold text-slate-900 sm:text-base">
-                    <span className="mr-2 text-blue-600">សំណួរទី {idx + 1}.</span>
+                    <span className="mr-2 text-blue-600">សំណួរទី {ans.questionNumber}.</span>
                     {ans.questionText}
                   </div>
                   <span
@@ -447,9 +558,10 @@ export default function QuizPlayer({
   }
 
   // ========================================================
-  // ACTIVE QUIZ SCREEN
+  // ACTIVE QUIZ SCREEN (10 QUESTIONS PER ROUND)
   // ========================================================
-  const progressPercent = Math.round(((currentIndex + (isAnswered ? 1 : 0)) / questions.length) * 100);
+  const inBatchIndex = currentIndex - batchStart;
+  const progressPercent = Math.round(((inBatchIndex + (isAnswered ? 1 : 0)) / batchTotal) * 100);
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-5 sm:px-6 sm:py-8">
@@ -468,7 +580,7 @@ export default function QuizPlayer({
             ចាកចេញ
           </button>
 
-          {answers.length > 0 && (
+          {roundAnswers.length > 0 && (
             <button
               type="button"
               onClick={handleFinishNow}
@@ -493,7 +605,7 @@ export default function QuizPlayer({
             {formatDuration(elapsedSeconds)}
           </span>
           <span className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700 ring-1 ring-emerald-200">
-            ពិន្ទុ៖ {liveScore}/{questions.length}
+            ពិន្ទុ៖ {liveRoundCorrect}/{batchTotal}
           </span>
           <button
             type="button"
@@ -512,10 +624,10 @@ export default function QuizPlayer({
 
       {/* Progress Bar */}
       <div className="mt-4">
-        <div className="flex items-center justify-between text-xs font-medium text-slate-500">
+        <div className="flex items-center justify-between gap-2 text-xs font-medium text-slate-500">
           <span className="truncate font-semibold text-slate-700">{exam.title}</span>
           <span className="shrink-0">
-            សំណួរទី {currentIndex + 1} / {questions.length}
+            ជុំទី {roundNumber}/{totalRounds} • សំណួរទី {inBatchIndex + 1}/{batchTotal} (សរុប {currentIndex + 1}/{questions.length})
           </span>
         </div>
         <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-slate-200/80">
@@ -705,7 +817,7 @@ export default function QuizPlayer({
                 className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-slate-900 px-6 py-3.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 sm:w-auto"
               >
                 <span>
-                  {currentIndex + 1 < questions.length ? 'សំណួរបន្ទាប់' : 'មើលលទ្ធផល និងការវិភាគ'}
+                  {currentIndex + 1 < batchEnd ? 'សំណួរបន្ទាប់' : 'មើលលទ្ធផល និងការវិភាគ'}
                 </span>
                 <ArrowRight className="h-4 w-4" />
               </button>

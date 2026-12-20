@@ -236,6 +236,7 @@ export default function App() {
             voiceConfig={voiceConfig}
             muted={muted}
             onToggleMute={handleToggleMute}
+            onGoHome={() => handleNavigate('home')}
             onExit={() => {
               if (selectedMajor) {
                 handleSelectMajor(selectedMajor);

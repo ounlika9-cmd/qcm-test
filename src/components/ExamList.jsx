@@ -156,7 +156,7 @@ export default function ExamList({
                   <div className="flex flex-wrap items-center gap-4 pt-1 text-xs text-slate-500">
                     <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
                       <HelpCircle className="h-3.5 w-3.5 text-blue-600" />
-                      {exam.questionCount} សំណួរ
+                      {exam.questionCount} សំណួរ{exam.questionCount > 10 ? ' (តេស្តម្តង ១០)' : ''}
                     </span>
                     <span className="inline-flex items-center gap-1.5">
                       <Clock className="h-3.5 w-3.5 text-slate-400" />
