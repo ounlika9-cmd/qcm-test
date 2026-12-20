@@ -27,13 +27,12 @@ export function playChimeSound(isCorrect) {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = isCorrect ? 'sine' : 'triangle';
-    osc.frequency.setValueAtTime(freq, now + idx * 0.065);
+    const startTime = now + idx * 0.05;
+    const endTime = startTime + 0.14;
 
-    const startTime = now + idx * 0.065;
-    const endTime = startTime + (isCorrect ? 0.22 : 0.2);
-
+    osc.frequency.setValueAtTime(freq, startTime);
     gain.gain.setValueAtTime(0.001, startTime);
-    gain.gain.exponentialRampToValueAtTime(isCorrect ? 0.14 : 0.12, startTime + 0.02);
+    gain.gain.exponentialRampToValueAtTime(isCorrect ? 0.1 : 0.08, startTime + 0.015);
     gain.gain.exponentialRampToValueAtTime(0.001, endTime);
 
     osc.connect(gain);
@@ -57,12 +56,12 @@ export function playCelebrationFanfare() {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
-    const startTime = now + idx * 0.075;
-    const endTime = startTime + (idx === notes.length - 1 ? 0.42 : 0.22);
+    const startTime = now + idx * 0.06;
+    const endTime = startTime + (idx === notes.length - 1 ? 0.26 : 0.15);
 
     osc.frequency.setValueAtTime(freq, startTime);
     gain.gain.setValueAtTime(0.001, startTime);
-    gain.gain.exponentialRampToValueAtTime(0.15, startTime + 0.025);
+    gain.gain.exponentialRampToValueAtTime(0.11, startTime + 0.02);
     gain.gain.exponentialRampToValueAtTime(0.001, endTime);
 
     osc.connect(gain);
@@ -167,7 +166,7 @@ export function playAnswerVoice(
   const hasFiveStreak = isCorrect && streak > 0 && streak % 5 === 0;
   const streak5Url = voiceConfig?.streak5Url || '/audio/streak5-female.mp3';
 
-  const delay = shouldChime ? 70 : 0;
+  const delay = shouldChime ? 200 : 0;
   setTimeout(() => {
     if (seq !== playbackSeq) return;
     playSingleClip(baseUrl, fallbackText, seq, () => {
@@ -181,7 +180,7 @@ export function playAnswerVoice(
             seq,
             onEnd
           );
-        }, shouldChime ? 120 : 40);
+        }, shouldChime ? 280 : 60);
       } else if (onEnd) {
         onEnd();
       }
@@ -222,7 +221,7 @@ export function playResultAnalysisVoice(percent, voiceConfig, { muted = false, o
     if (shouldChime) playCelebrationFanfare();
   }
 
-  const delay = shouldChime ? 160 : 0;
+  const delay = shouldChime ? 260 : 0;
   setTimeout(() => {
     if (seq !== playbackSeq) return;
     playSingleClip(clipUrl, fallbackText, seq, onEnd);
