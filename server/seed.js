@@ -1,4 +1,25 @@
 import { getDb } from './db.js';
+import { MEDICINE_EXTRA_EXAMS } from './seeds/medicine.js';
+import { LAW_EXTRA_EXAMS } from './seeds/law.js';
+import { PUBLIC_ADMIN_EXTRA_EXAMS } from './seeds/public-admin.js';
+import { ACCOUNTING_EXTRA_EXAMS } from './seeds/accounting.js';
+import { BANKING_EXTRA_EXAMS } from './seeds/banking.js';
+import { MANAGEMENT_EXTRA_EXAMS } from './seeds/management.js';
+import { BACII_EXTRA_EXAMS } from './seeds/bacii.js';
+import { GENERAL_KNOWLEDGE_EXTRA_EXAMS } from './seeds/general-knowledge.js';
+
+const EXTRA_EXAMS_BY_SLUG = {
+  medicine: MEDICINE_EXTRA_EXAMS,
+  law: LAW_EXTRA_EXAMS,
+  'public-admin': PUBLIC_ADMIN_EXTRA_EXAMS,
+  accounting: ACCOUNTING_EXTRA_EXAMS,
+  'banking-finance': BANKING_EXTRA_EXAMS,
+  management: MANAGEMENT_EXTRA_EXAMS,
+  bacii: BACII_EXTRA_EXAMS,
+  'general-knowledge': GENERAL_KNOWLEDGE_EXTRA_EXAMS,
+};
+
+const SEED_VERSION = 'v2_800';
 
 const SEED_MAJORS = [
   {
@@ -573,43 +594,64 @@ const SEED_MAJORS = [
   },
 ];
 
+export const FULL_SEED_MAJORS = SEED_MAJORS.map((m) => ({
+  ...m,
+  exams: [...m.exams, ...(EXTRA_EXAMS_BY_SLUG[m.slug] || [])],
+}));
+
 export async function seedInitialData() {
   const db = await getDb();
-  const row = await db.get('SELECT COUNT(*) AS c FROM majors');
-  if (Number(row?.c || 0) > 0) return;
+  const verRow = await db.get("SELECT value FROM settings WHERE key = 'seed_version'");
+  if (verRow?.value === SEED_VERSION) return;
 
-  let seeded = false;
+  let addedExams = 0;
+  let addedQuestions = 0;
+
   await db.transaction(async (tx) => {
     if (db.dialect === 'postgres') {
       await tx.run('SELECT pg_advisory_xact_lock(738291)');
     }
-    const inside = await tx.get('SELECT COUNT(*) AS c FROM majors');
-    if (Number(inside?.c || 0) > 0) return;
+    const insideVer = await tx.get("SELECT value FROM settings WHERE key = 'seed_version'");
+    if (insideVer?.value === SEED_VERSION) return;
 
-    for (let mIdx = 0; mIdx < SEED_MAJORS.length; mIdx++) {
-      const major = SEED_MAJORS[mIdx];
-      const mRes = await tx.insert(
-        `INSERT INTO majors (slug, name_km, name_en, description, icon, color, sort_order)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [
-          major.slug,
-          major.nameKm,
-          major.nameEn,
-          major.description,
-          major.icon,
-          major.color,
-          mIdx + 1,
-        ]
-      );
-      const majorId = Number(mRes.lastInsertRowid);
+    for (let mIdx = 0; mIdx < FULL_SEED_MAJORS.length; mIdx++) {
+      const major = FULL_SEED_MAJORS[mIdx];
+      let existingMajor = await tx.get('SELECT id FROM majors WHERE slug = ?', [major.slug]);
+      let majorId;
+
+      if (existingMajor) {
+        majorId = Number(existingMajor.id);
+      } else {
+        const mRes = await tx.insert(
+          `INSERT INTO majors (slug, name_km, name_en, description, icon, color, sort_order)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [
+            major.slug,
+            major.nameKm,
+            major.nameEn,
+            major.description,
+            major.icon,
+            major.color,
+            mIdx + 1,
+          ]
+        );
+        majorId = Number(mRes.lastInsertRowid);
+      }
 
       for (const exam of major.exams) {
+        const existingExam = await tx.get(
+          'SELECT id FROM exams WHERE major_id = ? AND title = ?',
+          [majorId, exam.title]
+        );
+        if (existingExam) continue;
+
         const eRes = await tx.insert(
           `INSERT INTO exams (major_id, title, description, difficulty, time_limit_minutes, source_type, published)
            VALUES (?, ?, ?, ?, ?, 'manual', 1)`,
           [majorId, exam.title, exam.description, exam.difficulty, exam.timeLimitMinutes]
         );
         const examId = Number(eRes.lastInsertRowid);
+        addedExams++;
 
         for (let qIdx = 0; qIdx < exam.questions.length; qIdx++) {
           const q = exam.questions[qIdx];
@@ -625,13 +667,21 @@ export async function seedInitialData() {
               qIdx + 1,
             ]
           );
+          addedQuestions++;
         }
       }
     }
-    seeded = true;
+
+    await tx.run(
+      `INSERT INTO settings (key, value) VALUES ('seed_version', ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      [SEED_VERSION]
+    );
   });
 
-  if (seeded) {
-    console.log(`[Seed] Seeded ${SEED_MAJORS.length} majors with sample Khmer QCM exams.`);
+  if (addedExams > 0) {
+    console.log(
+      `[Seed] Synced ${addedExams} exams (${addedQuestions} questions) -> ${SEED_VERSION}.`
+    );
   }
 }
