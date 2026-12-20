@@ -614,14 +614,17 @@ export async function seedInitialData() {
     const insideVer = await tx.get("SELECT value FROM settings WHERE key = 'seed_version'");
     if (insideVer?.value === SEED_VERSION) return;
 
+    const existingMajors = await tx.all('SELECT id, slug FROM majors');
+    const majorIdBySlug = new Map(existingMajors.map((m) => [m.slug, Number(m.id)]));
+
+    const existingExams = await tx.all('SELECT major_id, title FROM exams');
+    const examKeySet = new Set(existingExams.map((e) => `${Number(e.major_id)}::${e.title}`));
+
     for (let mIdx = 0; mIdx < FULL_SEED_MAJORS.length; mIdx++) {
       const major = FULL_SEED_MAJORS[mIdx];
-      let existingMajor = await tx.get('SELECT id FROM majors WHERE slug = ?', [major.slug]);
-      let majorId;
+      let majorId = majorIdBySlug.get(major.slug);
 
-      if (existingMajor) {
-        majorId = Number(existingMajor.id);
-      } else {
+      if (!majorId) {
         const mRes = await tx.insert(
           `INSERT INTO majors (slug, name_km, name_en, description, icon, color, sort_order)
            VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -636,14 +639,11 @@ export async function seedInitialData() {
           ]
         );
         majorId = Number(mRes.lastInsertRowid);
+        majorIdBySlug.set(major.slug, majorId);
       }
 
       for (const exam of major.exams) {
-        const existingExam = await tx.get(
-          'SELECT id FROM exams WHERE major_id = ? AND title = ?',
-          [majorId, exam.title]
-        );
-        if (existingExam) continue;
+        if (examKeySet.has(`${majorId}::${exam.title}`)) continue;
 
         const eRes = await tx.insert(
           `INSERT INTO exams (major_id, title, description, difficulty, time_limit_minutes, source_type, published)
@@ -653,21 +653,26 @@ export async function seedInitialData() {
         const examId = Number(eRes.lastInsertRowid);
         addedExams++;
 
-        for (let qIdx = 0; qIdx < exam.questions.length; qIdx++) {
-          const q = exam.questions[qIdx];
-          await tx.run(
-            `INSERT INTO questions (exam_id, question_text, options_json, correct_index, explanation, sort_order)
-             VALUES (?, ?, ?, ?, ?, ?)`,
-            [
+        if (exam.questions.length > 0) {
+          const placeholders = exam.questions.map(() => '(?, ?, ?, ?, ?, ?)').join(', ');
+          const params = [];
+          for (let qIdx = 0; qIdx < exam.questions.length; qIdx++) {
+            const q = exam.questions[qIdx];
+            params.push(
               examId,
               q.questionText,
               JSON.stringify(q.options),
               q.correctIndex,
               q.explanation,
-              qIdx + 1,
-            ]
+              qIdx + 1
+            );
+          }
+          await tx.run(
+            `INSERT INTO questions (exam_id, question_text, options_json, correct_index, explanation, sort_order)
+             VALUES ${placeholders}`,
+            params
           );
-          addedQuestions++;
+          addedQuestions += exam.questions.length;
         }
       }
     }

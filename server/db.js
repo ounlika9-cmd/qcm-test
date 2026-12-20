@@ -50,7 +50,9 @@ async function createPostgresAdapter(connectionString) {
     }
   }
 
-  await pool.query(`
+  const tblCheck = await pool.query("SELECT to_regclass('public.voice_files') AS tbl");
+  if (!tblCheck.rows[0]?.tbl) {
+    await pool.query(`
     CREATE TABLE IF NOT EXISTS admins (
       id SERIAL PRIMARY KEY,
       username TEXT UNIQUE NOT NULL,
@@ -115,6 +117,7 @@ async function createPostgresAdapter(connectionString) {
       updated_at TIMESTAMPTZ DEFAULT NOW()
     );
   `);
+  }
 
   function wrapExecutor(executor) {
     return {
@@ -315,24 +318,18 @@ export async function getDb() {
         console.log(`[DB] Connected to ${adapter.storageStatus.mode}`);
       }
 
-      // Initialize default settings safely across concurrent cold starts
-      const defaultSettings = {
-        voice_preset: 'female',
-        play_chime: 'true',
-        gemini_api_key: '',
-        gemini_model: 'gemini-2.5-flash',
-      };
-
-      for (const [k, v] of Object.entries(defaultSettings)) {
-        await adapter.run(
-          'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING',
-          [k, v]
-        );
-      }
-
+      // Initialize default settings safely in a single query
+      const entries = [
+        ['voice_preset', 'female'],
+        ['play_chime', 'true'],
+        ['gemini_api_key', ''],
+        ['gemini_model', 'gemini-2.5-flash'],
+        ['jwt_secret', crypto.randomBytes(32).toString('hex')],
+      ];
+      const placeholders = entries.map(() => '(?, ?)').join(', ');
       await adapter.run(
-        'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING',
-        ['jwt_secret', crypto.randomBytes(32).toString('hex')]
+        `INSERT INTO settings (key, value) VALUES ${placeholders} ON CONFLICT(key) DO NOTHING`,
+        entries.flat()
       );
 
       return adapter;
